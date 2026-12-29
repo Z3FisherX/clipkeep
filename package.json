@@ -1,7 +1,7 @@
 {
   "name": "clipkeep",
   "productName": "拾片",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "个人 Mac 视频与音频下载工具",
   "private": true,
   "type": "module",

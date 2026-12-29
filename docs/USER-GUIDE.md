@@ -1,10 +1,10 @@
 # 拾片使用指南
 
-适用于基于 **0.8.0** 的快速下载开发版。更新于 2026-12-12。
+适用于 **拾片 0.9.0**。更新于 2026-12-29。
 
 拾片把视频链接保存为本地视频或音频。本文按实际操作介绍单条下载、批量添加、任务队列、历史、偏好和访问恢复。
 
-[返回项目首页](../README.md)
+[返回项目首页](https://github.com/Z3FisherX/clipkeep)
 
 ## 首次打开
 
@@ -13,9 +13,9 @@
 3. 确认 yt-dlp、FFmpeg、ffprobe 和 Node 均已就绪。
 4. 点击 **更换目录**，选择视频与音频的保存位置。
 
-当前应用包面向 Apple Silicon Mac，声明最低系统版本为 macOS 13.0，采用本地 ad-hoc 签名。macOS 出现来源确认提示时，核对应用来源后使用系统提供的打开入口。
+当前应用包面向 Apple Silicon Mac，声明最低系统版本为 macOS 13.0，采用本地 ad-hoc 签名，未经过 Apple 公证。macOS 出现来源确认提示时，核对应用来源后使用系统提供的打开入口。
 
-App 随附 yt-dlp，其余工具使用本机安装。工具检测会查找 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin`、`/usr/bin`；Node 还会检测 fnm 的安装目录。准备好工具后，点击 **重新检测**。
+App 随附 yt-dlp。请在本机安装 FFmpeg 和 ffprobe 6 或以上版本，以及 Node.js 24–26。工具检测会查找 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` 和 `/usr/bin`，也会在 fnm 的安装目录查找 Node.js。准备好工具后，点击 **重新检测**。
 
 ## 快速保存一条或多条
 
