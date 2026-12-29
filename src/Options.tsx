@@ -1,33 +1,44 @@
+import type { QualityPolicy } from '../shared/tasks';
 import type { Controller } from './useDownloader';
 import { Icon } from './Icons';
 import { platformFromInput, platformName, supportsBrowserAuth } from '../shared/platforms';
 import { estimateSpace, formatBytes } from '../shared/files';
-export function Source({ c }: { c: Controller }) {
+export function Source({ c, multi, locked }: { c: Controller; multi: boolean; locked: boolean }) {
   const platform = c.info?.platform ?? platformFromInput(c.url);
   return <section className="source">
-    <div className="section-line"><label className="field-label" htmlFor="url">视频链接</label><span className="source-kind">{platform ? platformName(platform) : '自动识别视频来源'}</span></div>
-    <div className="link-bar"><span className="link-icon"><Icon name="link" size={22} /></span>
-      <input id="url" aria-label="视频链接" value={c.url} onChange={e => c.setUrl(e.target.value)} disabled={c.busy}
-        onKeyDown={e => { if (e.key === 'Enter' && !c.busy && c.url.trim()) c.read(); }}
-        placeholder="粘贴视频链接或分享文案" autoComplete="off" spellCheck={false} maxLength={8192} />
-      <button className="read-button" onClick={c.read} disabled={c.busy || !c.url.trim()}>
+    <div className="section-line"><label className="field-label" htmlFor="url">视频链接</label><span className="source-kind">{multi ? '多个链接' : platform ? platformName(platform) : '自动识别视频来源'}</span></div>
+    <div className={multi ? 'link-bar multi' : 'link-bar'}><span className="link-icon"><Icon name="link" size={22} /></span>
+      <textarea rows={multi ? 3 : 1} id="url" aria-label="视频链接" value={c.url} onChange={e => c.setUrl(e.target.value)} disabled={c.busy || locked}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.shiftKey && !multi && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (!c.busy && c.url.trim()) c.read();
+          }
+        }}
+        placeholder="链接或分享文案" autoComplete="off" spellCheck={false} />
+      {!multi && <button className="read-button" onClick={c.read} disabled={c.busy || locked || !c.url.trim()}>
         {c.state.inspecting ? '读取中…' : '读取视频'}<Icon name="arrow" size={19} />
-      </button></div>
+      </button>}</div>
     {c.info?.videoCount && <label className="quality">帖子视频 <select aria-label="帖子视频" disabled={c.busy}
       value={c.info.videoIndex ?? 1} onChange={event => c.selectVideo(Number(event.target.value))}>
       {Array.from({ length: c.info.videoCount }, (_, index) => <option key={index} value={index + 1}>第 {index + 1} 条视频</option>)}
     </select></label>}
-    {c.state.inspecting && <div className="read-state" role="status"><span className="status-dot pulse" />正在读取视频信息
+    {c.state.inspecting && !locked && <div className="read-state" role="status"><span className="status-dot pulse" />正在读取视频信息
       <button className="text-button" onClick={() => void c.cancelRead()}>取消读取</button></div>}
   </section>;
 }
 export function OutputOptions({ c }: { c: Controller }) {
   const original = c.encoding === 'original';
   return <section className="options"><div className="section-line"><h2 className="field-label">保存格式</h2>
-    <label className="quality">清晰度 <select aria-label="清晰度" value={c.quality} onChange={e => c.setQuality(e.target.value)} disabled={c.busy || !c.info || c.mode === 'audio'}>
-      <option value="">{c.info ? '选择清晰度' : '读取后选择'}</option>
-      {c.info?.qualities.map(q => <option key={q.id} value={q.id}>{q.label}{q.needsConversion && !original ? ' · 本机转换' : ''}</option>)}
-    </select></label></div>
+    <label className="quality">清晰度 {c.info
+      ? <select aria-label="清晰度" value={c.quality} onChange={e => c.setQuality(e.target.value)} disabled={c.busy || c.mode === 'audio'}>
+        <option value="">选择清晰度</option>
+        {c.info.qualities.map(q => <option key={q.id} value={q.id}>{q.label}{q.needsConversion && !original ? ' · 本机转换' : ''}</option>)}
+      </select>
+      : <select aria-label="快速下载清晰度" value={c.state.preferences?.quality ?? '1080'} disabled={c.busy || c.mode === 'audio' || !!c.recovering}
+        onChange={event => void c.setPolicy(event.target.value as QualityPolicy)}>
+        <option value="best">最高可用</option><option value="1080">最高 1080p</option><option value="720">最高 720p</option>
+      </select>}</label></div>
     <div className="output-grid" role="group" aria-label="保存内容">
       {([{ mode: 'video', title: '带声视频', format: 'MP4', icon: 'play' },
         { mode: 'audio', title: '纯音频', format: 'M4A', icon: 'audio' },

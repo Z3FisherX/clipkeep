@@ -21,7 +21,13 @@ export class QueueModel {
   readingSession = false;
   active?: { id: string; worker: DownloadService };
   lastInspection?: string;
-  paused = true;
+  runState: 'idle' | 'running' | 'held' = 'idle';
+  revoking = 0;
+  get paused() { return this.runState !== 'running' || this.stopping || this.revoking > 0; }
+  get autoStartBlocked() {
+    return this.paused && (this.runState === 'held' || this.stopping || this.storageUnavailable || this.revoking > 0
+      || this.state.tasks.some(task => task.status === 'queued' || task.status === 'interrupted'));
+  }
   stopping = false;
   pumping = false;
   message?: string;
@@ -58,13 +64,19 @@ export class QueueModel {
       tools: this.optionsTools, saveDirectory: this.state.preferences.directory, mock: this.options.mock,
       preferences: this.state.preferences, access: this.options.accessSnapshot?.(),
       queue: { tasks: tasks.filter(t => !isFinished(t) || this.visible.has(t.id) || t.id === this.active?.id), activeId: this.active?.id,
-        paused: this.paused, message: this.message, historyVersion: this.historyVersion } };
+        paused: this.paused, autoStartBlocked: this.autoStartBlocked, message: this.message, historyVersion: this.historyVersion } };
   }
   optionsTools: Snapshot['tools'] = [];
   emit() { this.options.changed(this.snapshot()); }
-  async save() {
-    try { await this.store.save(this.state); this.historyVersion++; }
-    catch (error) { this.paused = true; this.message = '任务保存需要恢复，请检查磁盘空间与权限'; this.emit(); throw error; }
+  async save(tasks = this.state.tasks) {
+    try { await this.store.save({ ...this.state, tasks }); this.historyVersion++; }
+    catch (error) { this.runState = 'held'; this.message = '任务保存需要恢复，请检查磁盘空间与权限'; this.emit(); throw error; }
+  }
+  async commitTasks(tasks: TaskRecord[], autoStart = false) {
+    await this.save(tasks);
+    // Check the previous queue after persistence so new work cannot resume a held queue.
+    if (autoStart && this.runState === 'idle' && !this.autoStartBlocked) this.runState = 'running';
+    this.state.tasks = tasks;
   }
   task(id?: string): TaskRecord {
     const task = this.state.tasks.find(t => t.id === id);

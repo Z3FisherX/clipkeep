@@ -82,19 +82,28 @@ export class QueueService {
     else await this.cancelInspection();
   }
   async revoke(platform: string) {
-    const paused = this.model.paused; this.model.paused = true;
-    const affected = this.model.state.tasks.filter(t => t.info.platform === platform && t.accessMode === 'session' && !isFinished(t));
+    this.model.revoking++;
+    try { await this.revokeAccess(platform); }
+    finally { this.model.revoking--; this.model.emit(); this.scheduler.kick(); }
+  }
+  private async revokeAccess(platform: string) {
     if (this.model.readingSession && this.model.readingPlatform === platform) await this.cancelInspection();
-    for (const task of affected) {
-      if (task.id === this.model.active?.id) { await this.scheduler.cancel(task.id); await this.scheduler.settle(); }
-      this.model.runtime.delete(task.id);
-      task.status = 'awaitingInput'; task.phase = '等待网页授权'; task.detail = '请重新授权并读取来源';
-    }
-    this.model.drafts.forEach((draft, id) => { if (draft.info.platform === platform && draft.access.useSession) this.model.drafts.delete(id); });
-    await this.model.save(); this.model.paused = paused; this.model.emit(); this.scheduler.kick();
+    const active = this.model.state.tasks.find(t => t.id === this.model.active?.id && t.info.platform === platform && t.accessMode === 'session');
+    if (active) { await this.scheduler.cancel(active.id); await this.scheduler.settle(); }
+    // Let cancellation finish outside the lock, then include enqueues already committing.
+    await this.model.serial(async () => {
+      for (const task of this.model.state.tasks) {
+        if (task.info.platform !== platform || task.accessMode !== 'session') continue;
+        if (isFinished(task) && !(task === active && task.status === 'cancelled')) continue;
+        this.model.runtime.delete(task.id);
+        task.status = 'awaitingInput'; task.phase = '等待网页授权'; task.detail = '请重新授权并读取来源';
+      }
+      this.model.drafts.forEach((draft, id) => { if (draft.info.platform === platform && draft.access.useSession) this.model.drafts.delete(id); });
+      await this.model.save();
+    });
   }
   async shutdown() {
-    this.model.stopping = true; this.model.paused = true;
+    this.model.stopping = true;
     await Promise.all([this.cancelInspection(), this.cancel()]);
     await this.scheduler.settle();
     await this.model.serial(async () => { if (!this.model.storageUnavailable) await this.model.save(); });

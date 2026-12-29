@@ -31,7 +31,15 @@ export interface Snapshot { job?: Job; inspecting: boolean; tools: ToolInfo[]; s
 export interface AccessInput { useBrowser: boolean; useSession?: boolean; candidateId?: string }
 export interface StartInput extends AccessInput { mode: OutputMode; qualityId?: string }
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: Fault };
+export interface QuickGroup {
+  action: 'begin' | 'end'; requestIds: string[]; duplicateCount?: number; pendingCount?: number;
+}
 export interface DesktopApi {
+  quickGroup(input: QuickGroup): Promise<Reply<void>>;
+  readClipboard(): Promise<Reply<string>>;
+  getQuickShortcut(): Promise<Reply<boolean>>;
+  setQuickShortcut(enabled: boolean): Promise<Reply<boolean>>;
+  onQuickPaste(listener: () => void): () => void;
   storage(): Promise<Reply<StorageUsage>>;
   cleanRecovery(input: { expiredOnly: boolean; id?: string }): Promise<Reply<void>>;
   deleteOutputs(input: { id: string; keepRecovery: boolean }): Promise<Reply<void>>;

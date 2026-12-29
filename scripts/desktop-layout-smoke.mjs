@@ -18,7 +18,7 @@ async function fits() {
     const doc = window.document.documentElement;
     return doc.scrollHeight === window.innerHeight && doc.scrollWidth === window.innerWidth;
   }), true);
-  const button = await page.getByRole('button', { name: '开始下载', exact: true }).boundingBox();
+  const button = await page.getByRole('button', { name: /^(粘贴并下载|开始下载)$/ }).boundingBox();
   assert.ok(button && button.y + button.height <= (await page.viewportSize()?.height ?? await page.evaluate(() => window.innerHeight)));
 }
 try {

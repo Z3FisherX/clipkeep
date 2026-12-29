@@ -1,0 +1,36 @@
+.app-shell .link-bar textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.app-shell .link-bar.multi { height: 82px; }
+.app-shell .link-bar.multi textarea { height: 76px; }
+.app-shell .link-bar .read-button { flex-shrink: 0; }
+.app-shell .quick-tip { color: #596c63; font-size: 12px; margin-top: 8px; }
+.app-shell .quick-status, .network-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  background: #eaf3ec;
+  color: #245c50;
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.quick-counts, .quick-original { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.quick-original { color: #855b2f; }
+.quick-status [role=alert], .quick-issue p, .quick-issues [role=alert] { color: #865326; }
+.quick-issue { overflow-wrap: anywhere; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.quick-issue p { margin-top: 4px; }
+.quick-issue select { border: 1px solid var(--line); border-radius: 6px; background: white; padding: 5px 8px; }
+.app-shell .quick-status button { padding: 5px 9px; }
+.app-shell .task-panel .quick-status { flex-shrink: 0; }

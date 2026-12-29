@@ -50,7 +50,10 @@ export function mockRunner(root: string): Runner {
       }
       if (await access(join(root, 'bot-check')).then(() => true, () => false))
         throw classifyFailure('ERROR: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for authentication.');
-      return JSON.stringify(mockSourceMetadata(args.at(-1)!, args.includes('--playlist-items') ? Number(args[args.indexOf('--playlist-items') + 1]) : 1));
+      const metadata = mockSourceMetadata(args.at(-1)!, args.includes('--playlist-items') ? Number(args[args.indexOf('--playlist-items') + 1]) : 1);
+      if (await access(join(root, 'original-quality')).then(() => true, () => false))
+        return JSON.stringify({ ...metadata, formats: [{ format_id: 'raw', ext: 'mp4', vcodec: 'h264', acodec: 'aac' }] });
+      return JSON.stringify(metadata);
     }
     const audio = ['140', '30280'].includes(args[args.indexOf('-f') + 1]);
     const target = args[args.indexOf('-o') + 1].replace(/%%/g, '%').replace('%(ext)s', audio ? 'm4a' : 'mp4');

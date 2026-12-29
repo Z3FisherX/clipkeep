@@ -11,20 +11,26 @@ export interface TaskRecord extends Job {
   settings: Preferences; createdAt: number; updatedAt: number; endedAt?: number;
   revision: number; actual?: { width?: number; height?: number; audio: boolean };
 }
-export interface QueueState { tasks: TaskRecord[]; paused: boolean; activeId?: string; message?: string; historyVersion?: number }
+export interface QueueState {
+  tasks: TaskRecord[]; paused: boolean; autoStartBlocked?: boolean; activeId?: string; message?: string; historyVersion?: number;
+}
 export interface EnqueueInput extends AccessInput {
   inspectionId: string; requestId: string; mode: OutputMode; qualityId?: string;
   originalConfirmed?: boolean; allowDuplicate?: boolean; taskId?: string;
-  encoding?: EncodingPolicy;
+  encoding?: EncodingPolicy; autoStart?: boolean; expectedDirectory?: string;
 }
 export interface TaskAction {
-  action: 'run' | 'pause' | 'cancel' | 'retry' | 'retryNow' | 'remove' | 'clearHistory' | 'move' | 'edit';
-  id?: string; position?: number; mode?: OutputMode; quality?: QualityPolicy; directory?: string;
+  action: 'run' | 'pause' | 'cancel' | 'retry' | 'retryNow' | 'retryNetwork' | 'remove' | 'clearHistory' | 'move' | 'edit';
+  id?: string; ids?: string[]; position?: number; mode?: OutputMode; quality?: QualityPolicy; directory?: string;
 }
 export interface HistoryQuery { text?: string; status?: 'done' | 'failed' | 'cancelled'; page?: number; id?: string }
 export interface HistoryPage { items: TaskRecord[]; total: number; page: number }
 export const isFinished = (task: Job) => ['done', 'failed', 'cancelled'].includes(task.status);
 export const isReorderable = (task: Job) => !isFinished(task) && !['running', 'cancelling'].includes(task.status);
+export function canRetryNetwork(task: TaskRecord) {
+  return task.status === 'failed' && task.error?.code === 'NETWORK' && !task.trashed && !task.info.captured
+    && (!task.accessMode || task.accessMode === 'public') && (task.recovery === 'public' || task.recovery === 'link');
+}
 export function preferredQuality(info: VideoInfo, policy: QualityPolicy) {
   return [...info.qualities].filter(q => q.height > 0)
     .sort((a, b) => Math.min(b.width ?? b.height, b.height) - Math.min(a.width ?? a.height, a.height))
