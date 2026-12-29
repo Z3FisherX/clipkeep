@@ -2,9 +2,9 @@
 
 面向 Apple Silicon Mac 的视频与音频下载工具。复制一条或多条视频链接，点击 **粘贴并下载**，按偏好保存视频、音频或各一份。
 
-本分支在 **0.8.0** 基础上增加快速下载。已发布安装包的功能以对应版本说明为准。
+**0.9.0** 增加快速下载，可直接从剪贴板收集链接并加入队列。
 
-[发行记录](https://github.com/Z3FisherX/clipkeep/releases) · [0.8.0 版本说明](docs/releases/0.8.0.md)
+[发行记录](https://github.com/Z3FisherX/clipkeep/releases) · [0.9.0 版本说明](docs/releases/0.9.0.md)
 
 [使用指南](docs/USER-GUIDE.md) · [更新记录](CHANGELOG.md) · [开发与测试](docs/TESTING.md) · [发布流程](docs/RELEASING.md)
 
@@ -37,7 +37,7 @@
 | 系统 | 应用声明 macOS 13.0 起；实际测试范围见版本说明 |
 | 下载工具 | App 随附固定版本 yt-dlp |
 | 本机工具 | FFmpeg/ffprobe 6+、Node.js 24–26；源码开发使用 Node.js 24 |
-| 签名 | 当前发行流程采用本地 ad-hoc 签名 |
+| 签名 | 本地 ad-hoc 签名，未经过 Apple 公证 |
 
 从发行记录选择对应 ZIP，或通过下方源码构建生成安装包；解压后进入 `拾片-darwin-arm64` 文件夹，将 `拾片.app` 拖入“应用程序”。首次打开时按 macOS 的来源确认提示操作。
 
