@@ -17,6 +17,7 @@
 | `npm test` | 来源、网络、媒体、存储、任务与恢复 | 所有测试通过；播放列表边界测试使用真实 ffprobe |
 | `npm run build` | React 与 Electron | 两端构建成功 |
 | `npm run test:ui` | 单条下载、格式、取消、重试及工具状态 | Electron 流程完成、媒体校验通过 |
+| `npm run test:quick-ui` | 快速粘贴、多行、快捷键、异常、选档及恢复 | 隔离剪贴板和模拟平台。每轮主动触发一次，真实媒体生成并验证，暂停时不自动唤醒 |
 | `npm run test:queue-ui` | 批量、队列、历史、偏好与重启恢复 | 状态、文件与持久化断言通过 |
 | `npm run test:batch-ui` | 批量重读与来源恢复 | 重读失败清除旧准备结果，重新读取成功后恢复入队 |
 | `npm run test:layout` | 窗口、长标题、长队列及模态 | 控件可达、页面尺寸与窗口匹配 |
