@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { extname, join, resolve, sep } from 'node:path';
 import { access, readFile } from 'node:fs/promises';
 import { QueueService } from './queue/service';
@@ -17,6 +17,7 @@ import { BackgroundRuntime } from './background';
 import { ToolSetup } from './maintenance/tools';
 import { registerMaintenanceIpc } from './maintenance/ipc';
 import { cleanRecovery } from './files/recovery';
+import { QuickShortcut, readClipboardLinks } from './quick-shortcut';
 const testRoot = !app.isPackaged && process.env.CLIPKEEP_TEST_MODE === '1' ? process.env.CLIPKEEP_TEST_ROOT : undefined;
 if (testRoot) app.setPath('userData', join(testRoot, 'user-data'));
 app.setName('拾片');
@@ -25,6 +26,7 @@ let window: BrowserWindow | undefined;
 let service: QueueService;
 let accessManager: AccessManager;
 let toolSetup: ToolSetup;
+let quickShortcut: QuickShortcut;
 let quitting = false;
 let savingExit = false;
 const background = new BackgroundRuntime(!!testRoot);
@@ -32,6 +34,27 @@ let recoveryTimer: ReturnType<typeof setInterval> | undefined;
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { window?.show(); window?.focus(); });
 app.on('activate', () => { window?.show(); window?.focus(); });
+function createShortcut() {
+  const events: NodeJS.EventEmitter = app;
+  let testHandler: (() => void) | undefined;
+  const registry = testRoot ? {
+    register: (_key: string, callback: () => void) => {
+      testHandler = callback;
+      events.on('clip:test-quick-paste', callback);
+      return true;
+    },
+    unregister: () => {
+      if (testHandler) events.off('clip:test-quick-paste', testHandler);
+      testHandler = undefined;
+    },
+  } : globalShortcut;
+  return new QuickShortcut(app.getPath('userData'), registry, () => {
+    if (!window || window.isDestroyed() || quitting || savingExit) return;
+    if (window.isMinimized()) window.restore();
+    if (!window.isVisible()) window.showInactive();
+    window.webContents.send('clip:quick-paste');
+  });
+}
 async function saveAndQuit() {
   if (savingExit) return;
   savingExit = true;
@@ -50,6 +73,16 @@ function registerIpc() {
     } catch (error) { return { ok: false, error: friendlyError(error) }; }
   });
   handle('snapshot', () => service.snapshot());
+  handle('clipboard-read', () => readClipboardLinks(() => clipboard.readText(), testRoot));
+  handle('shortcut-get', () => quickShortcut.get());
+  handle('shortcut-set', input => quickShortcut.set(z.boolean().parse(input)));
+  handle('quick-group', input => {
+    const group = z.object({
+      action: z.enum(['begin', 'end']), requestIds: z.array(z.string().uuid()).min(2).max(50),
+      duplicateCount: z.number().int().min(0).max(50).optional(), pendingCount: z.number().int().min(0).max(50).optional(),
+    }).strict().parse(input);
+    return background.quickGroup(group, service.snapshot(), window);
+  });
   registerQueueIpc(handle, service, testRoot);
   registerMaintenanceIpc(handle, { service, tools: toolSetup, window: () => window!, testRoot });
   handle('tools', () => service.checkTools());
@@ -147,7 +180,10 @@ void app.whenReady().then(async () => {
     },
     changed: state => { if (window && !window.isDestroyed()) { background.update(state, window); window.webContents.send('clip:change', state); } },
   });
-  await service.initialize(); registerIpc(); createWindow();
+  await service.initialize();
+  quickShortcut = createShortcut();
+  await quickShortcut.load();
+  registerIpc(); createWindow();
   recoveryTimer = setInterval(() => {
     void service.model.serial(() => cleanRecovery(service.model.state.tasks, service.model.state.preferences.retentionDays ?? 7, true))
       .catch(() => { service.model.message = '过期恢复文件清理需要检查'; service.model.emit(); });
@@ -160,6 +196,7 @@ void app.whenReady().then(async () => {
   await service.checkTools();
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('will-quit', () => quickShortcut?.dispose());
 app.on('before-quit', event => {
   if (!quitting && service) { event.preventDefault(); void saveAndQuit(); }
 });

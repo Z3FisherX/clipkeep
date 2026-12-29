@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import type { HistoryPage, HistoryQuery } from '../../../shared/tasks';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { canRetryNetwork, type HistoryPage, type HistoryQuery } from '../../../shared/tasks';
 import type { Controller } from '../../useDownloader';
 import { TaskCard } from './TaskCard';
 import { Icon } from '../../Icons';
 import './tasks.css';
-export function TaskPanel({ c }: { c: Controller }) {
+export function TaskPanel({ c, children }: { c: Controller; children?: ReactNode }) {
   const [tab, setTab] = useState('queue');
   const [query, setQuery] = useState<HistoryQuery>({ page: 0 });
   const [history, setHistory] = useState<HistoryPage>({ items: [], total: 0, page: 0 });
@@ -38,9 +38,17 @@ export function TaskPanel({ c }: { c: Controller }) {
     return () => { current = false; };
   }, [tab, query, queue?.historyVersion]);
   if (!queue) return null;
+  const retryIds = queue.tasks.filter(task => task.id !== queue.activeId && canRetryNetwork(task)).slice(0, 1000).map(task => task.id);
   return <section className="task-panel" aria-label="任务管理">
     <div className="task-toolbar"><div role="tablist" aria-label="下载记录" onKeyDown={e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { setTab(tab === 'queue' ? 'history' : 'queue'); e.preventDefault(); } }}><button role="tab" aria-selected={tab === 'queue'} onClick={() => setTab('queue')}>当前任务 <span className="tab-count">{queue.tasks.filter(task => !['done', 'failed', 'cancelled'].includes(task.status)).length}</span></button><button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}>历史</button></div>
-      <button className="queue-toggle" disabled={c.queuePending} onClick={() => void c.act(() => window.desktop.taskAction({ action: queue.paused ? 'run' : 'pause' }))}>{queue.paused ? '继续队列' : '当前任务完成后暂停'}</button></div>
+      {(!queue.paused || queue.autoStartBlocked) && <button className="queue-toggle" disabled={c.queuePending} onClick={() => void c.act(() => window.desktop.taskAction({ action: queue.paused ? 'run' : 'pause' }))}>{queue.paused ? '继续队列' : '当前任务完成后暂停'}</button>}</div>
+    {children}
+    {tab === 'queue' && retryIds.length > 0 && <div className="network-retry">
+      <span>{retryIds.length} 条任务网络中断</span>
+      <button disabled={c.queuePending} onClick={() => void c.act(() => window.desktop.taskAction({ action: 'retryNetwork', ids: retryIds }))}>
+        {queue.autoStartBlocked ? '重新排队' : '重试'}这 {retryIds.length} 条
+      </button>
+    </div>}
     {queue.message && <p role="status">{queue.message}</p>}
     {tab === 'history' && <><div className="task-toolbar"><input aria-label="搜索历史" placeholder="搜索标题或作者" value={search} onChange={e => setSearch(e.target.value)} />
       <select aria-label="历史状态" value={query.status ?? ''} onChange={e => setQuery({ ...query, status: (e.target.value || undefined) as HistoryQuery['status'], page: 0 })}><option value="">全部</option><option value="done">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button onClick={() => setConfirm(true)}>清空历史</button></div>

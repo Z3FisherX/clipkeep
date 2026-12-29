@@ -15,7 +15,7 @@ export class Scheduler {
     if (this.model.pumping || this.model.paused || this.model.stopping) return;
     this.model.pumping = true;
     this.pending = this.loop().catch(error => {
-      this.model.paused = true; this.model.message = friendlyError(error).message;
+      this.model.runState = 'held'; this.model.message = friendlyError(error).message;
     }).finally(() => { this.model.pumping = false; this.model.emit(); this.kick(); });
   }
   async cancel(id: string) {
@@ -33,7 +33,7 @@ export class Scheduler {
   private reserve() {
     if (this.model.paused || this.model.stopping) return;
     const task = this.model.state.tasks.find(value => value.status === 'queued');
-    if (!task) { this.model.paused = true; return; }
+    if (!task) { this.model.runState = 'idle'; return; }
     const worker = this.model.runtime.get(task.id)?.worker ?? this.model.worker();
     this.model.active = { id: task.id, worker };
     task.status = 'running'; task.phase = '准备下载'; task.error = undefined; task.attempt++;
@@ -82,7 +82,7 @@ export class Scheduler {
       task.status = 'awaitingInput'; task.phase = '请重新识别播放来源';
     }
     if (['TOOL_MISSING', 'ENOSPC', 'STORAGE'].includes(fault.code)) {
-      this.model.paused = true; this.model.message = fault.message;
+      this.model.runState = 'held'; this.model.message = fault.message;
     }
     task.detail = fault.message;
   }

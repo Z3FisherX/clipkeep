@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopApi, Snapshot } from '../shared/contracts';
 const api: DesktopApi = {
+  quickGroup: input => ipcRenderer.invoke('clip:quick-group', input),
+  readClipboard: () => ipcRenderer.invoke('clip:clipboard-read'),
+  getQuickShortcut: () => ipcRenderer.invoke('clip:shortcut-get'),
+  setQuickShortcut: enabled => ipcRenderer.invoke('clip:shortcut-set', enabled),
+  onQuickPaste: listener => {
+    const handler = () => listener();
+    ipcRenderer.on('clip:quick-paste', handler);
+    return () => ipcRenderer.removeListener('clip:quick-paste', handler);
+  },
   storage: () => ipcRenderer.invoke('clip:storage'), cleanRecovery: input => ipcRenderer.invoke('clip:recovery-clean', input),
   deleteOutputs: input => ipcRenderer.invoke('clip:outputs-delete', input), relinkTask: input => ipcRenderer.invoke('clip:task-relink', input),
   openHelp: input => ipcRenderer.invoke('clip:help', input), selectTool: input => ipcRenderer.invoke('clip:tool-select', input),

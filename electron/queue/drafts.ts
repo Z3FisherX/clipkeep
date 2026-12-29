@@ -9,6 +9,7 @@ import { checkSelection } from './validation';
 import { parseSource } from '../sources/urls';
 import type { QueueModel } from './model';
 export async function inspect(model: QueueModel, url: string, access: AccessInput, videoIndex?: number): Promise<VideoInfo> {
+  if (access.useSession && model.revoking) throw new AppError('BUSY', '正在撤销授权，请稍后重新读取');
   if (model.reading || model.stopping) throw new AppError('BUSY', '正在读取视频，请等待当前读取结束');
   const platform = parseSource(url).platform;
   const worker = model.worker(); model.reading = worker; model.readingPlatform = platform; model.readingSession = !!access.useSession; model.emit();
@@ -23,6 +24,8 @@ export async function inspect(model: QueueModel, url: string, access: AccessInpu
 export async function enqueue(model: QueueModel, input: EnqueueInput): Promise<TaskRecord> {
   const previous = model.state.tasks.find(t => t.requestId === input.requestId);
   if (previous) return previous;
+  if (input.expectedDirectory !== undefined && input.expectedDirectory !== model.state.preferences.directory)
+    throw new AppError('DIRECTORY', '保存位置已更改，请确认当前保存位置后重新添加');
   const draft = model.drafts.get(input.inspectionId);
   if (!draft) throw new AppError('SOURCE_EXPIRED', '请重新读取视频后加入队列');
   if (draft.access.useBrowser !== input.useBrowser || !!draft.access.useSession !== !!input.useSession)
@@ -51,8 +54,7 @@ export async function enqueue(model: QueueModel, input: EnqueueInput): Promise<T
     record.workName = `.work-${record.revision}`;
   }
   const before = model.state.tasks;
-  model.state.tasks = old ? before.map(t => t.id === old.id ? record : t) : [...before, record];
-  try { await model.save(); } catch (error) { model.state.tasks = before; throw error; }
+  await model.commitTasks(old ? before.map(t => t.id === old.id ? record : t) : [...before, record], input.autoStart);
   model.visible.add(record.id); model.runtime.set(record.id, draft); model.emit(); return record;
 }
 export function sourceFingerprint(info: VideoInfo) {

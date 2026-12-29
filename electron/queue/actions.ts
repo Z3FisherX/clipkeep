@@ -1,5 +1,5 @@
 import type { TaskAction } from '../../shared/tasks';
-import { isFinished, isReorderable, preferredQuality } from '../../shared/tasks';
+import { canRetryNetwork, isFinished, isReorderable, preferredQuality } from '../../shared/tasks';
 import { AppError } from '../errors';
 import type { QueueModel } from './model';
 import type { Scheduler } from './scheduler';
@@ -9,9 +9,10 @@ import { cleanTaskRecovery } from '../files/recovery';
 export async function perform(model: QueueModel, scheduler: Scheduler, input: TaskAction) {
   if (input.action === 'run') {
     model.state.tasks.forEach(t => { if (t.status === 'interrupted') t.status = 'queued'; });
-    await model.save(); model.paused = false; model.message = undefined; scheduler.kick(); model.emit(); return;
+    await model.save(); model.runState = 'running'; model.message = undefined; scheduler.kick(); model.emit(); return;
   }
-  if (input.action === 'pause') { model.paused = true; model.emit(); return; }
+  if (input.action === 'pause') { model.runState = 'held'; model.emit(); return; }
+  if (input.action === 'retryNetwork') return retryNetwork(model, scheduler, input.ids);
   if (input.action === 'clearHistory') {
     for (const task of model.state.tasks.filter(t => isFinished(t) && t.id !== model.active?.id)) await cleanTaskRecovery(task);
     model.state.tasks.filter(t => isFinished(t) && t.id !== model.active?.id).forEach(task => model.runtime.delete(task.id));
@@ -41,7 +42,17 @@ export async function perform(model: QueueModel, scheduler: Scheduler, input: Ta
     model.state.tasks.splice(before ? model.state.tasks.indexOf(before) : model.state.tasks.length, 0, task);
   } else if (input.action === 'edit') await edit(model, input);
   await model.save();
-  if (input.action === 'retryNow') model.paused = false;
+  if (input.action === 'retryNow') model.runState = 'running';
+  model.emit(); scheduler.kick();
+}
+async function retryNetwork(model: QueueModel, scheduler: Scheduler, ids?: string[]) {
+  const requested = new Set(ids);
+  const eligible = model.state.tasks.filter(task => requested.has(task.id) && model.visible.has(task.id)
+    && task.id !== model.active?.id && canRetryNetwork(task) && (task.recovery === 'public' || model.runtime.has(task.id)));
+  if (!eligible.length) return;
+  const retry = new Set(eligible);
+  const queued = { status: 'queued' as const, phase: '等待重试', detail: '', error: undefined, updatedAt: Date.now() };
+  await model.commitTasks(model.state.tasks.map(task => retry.has(task) ? { ...task, ...queued } : task), true);
   model.emit(); scheduler.kick();
 }
 async function edit(model: QueueModel, input: TaskAction) {
