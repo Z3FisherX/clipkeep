@@ -45,3 +45,16 @@ jobs:
       - run: npm run test:wechat-media
       - run: npm run test:wechat-ui
       - run: npm run test:layout
+
+  required:
+    # Keep the existing branch protection context and require both platforms.
+    name: Source and macOS checks
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require successful macOS and Windows checks
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: test "$RESULT" = success
