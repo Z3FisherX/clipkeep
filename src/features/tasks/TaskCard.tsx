@@ -22,7 +22,7 @@ function useTaskRepair(task: TaskRecord, c: Controller) {
   const [quality, setQuality] = useState('');
   const selected = task.info.qualities.find(option => option.id === task.qualityId);
   const session = c.state.access?.find(value => value.platform === task.info.platform
-    && (value.platform === 'wechat' || value.publicUrl === task.info.url));
+    && (value.platform === 'wechat' || value.platformAuthorized || value.publicUrl === task.info.url));
   const authorization = session?.authorization;
 
   function matchQuality(info: VideoInfo) {
@@ -35,7 +35,7 @@ function useTaskRepair(task: TaskRecord, c: Controller) {
     return window.desktop.enqueue({
       inspectionId: info.inspectionId, requestId: crypto.randomUUID(), taskId: task.id,
       mode: task.mode, qualityId: option?.id, useBrowser: false, useSession,
-      originalConfirmed: !!option && option.height === 0, autoStart: true, allowDuplicate: true,
+      originalConfirmed: !!option && option.height === 0, startNow: true, allowDuplicate: true,
       encoding: task.encoding, audioFormat: task.audioFormat, subtitles: task.subtitles ?? 'none',
       embedMetadata: task.embedMetadata ?? false, clip: task.clip,
     });
@@ -81,7 +81,7 @@ function useTaskRepair(task: TaskRecord, c: Controller) {
       } else setWaiting(requestId);
     }),
     readFormats: () => {
-      if (task.recovery !== 'public' && !session?.ready || task.info.captured) c.prepare(task, true);
+      if (task.recovery !== 'public' && (task.recovery !== 'session' || !session?.ready) || task.info.captured) c.prepare(task, true);
       else {
         const useSession = task.recovery === 'session';
         void c.act(() => inspect(useSession), info => openDraft(info, useSession));
