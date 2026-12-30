@@ -21,13 +21,17 @@ export function useLibrary(c: Controller, quick: QuickDownloads) {
   const [text, search] = useState(''), [platform, filter] = useState('');
   const queue = c.state.queue;
   const [history, setHistory] = useState<HistoryPage>();
-  const [request, requestPage] = useState<{ page: number; id?: string }>({ page: 0 });
+  const [request, setRequest] = useState(0);
+  const pageRef = useRef(0);
+  const pendingLocate = useRef<string | undefined>(undefined);
   const pageToReveal = useRef<HistoryPage | undefined>(undefined);
   const list = useRef<HTMLDivElement>(null);
   const pendingPage = useRef(false);
   const changePage = (page: number, reveal = false) => {
+    pendingLocate.current = undefined;
     pendingPage.current = reveal;
-    requestPage({ page });
+    pageRef.current = page;
+    setRequest(count => count + 1);
   };
   useLayoutEffect(() => {
     if (!history || history !== pageToReveal.current) return;
@@ -41,10 +45,14 @@ export function useLibrary(c: Controller, quick: QuickDownloads) {
   useEffect(() => {
     if (!queue) return;
     let cancelled = false;
+    const id = pendingLocate.current;
+    const page = pageRef.current;
     const timer = window.setTimeout(async () => {
-      const result = await window.desktop.history({ ...request, archived: true, category: group, text, platform });
+      const result = await window.desktop.history({ page, ...(id ? { id } : {}), archived: true, category: group, text, platform });
       if (cancelled) return;
       if (result.ok) {
+        if (id && pendingLocate.current === id) pendingLocate.current = undefined;
+        pageRef.current = result.value.page;
         if (pendingPage.current) pageToReveal.current = result.value;
         pendingPage.current = false;
         setHistory(result.value);
@@ -54,7 +62,14 @@ export function useLibrary(c: Controller, quick: QuickDownloads) {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [queue?.historyVersion, group, text, platform, request]);
   const reset = () => { search(''); filter(''); changePage(0); };
-  useEffect(() => { if (c.location) { reset(); setView('全部任务'); requestPage({ page: 0, id: c.location.id }); } }, [c.location]);
+  useEffect(() => {
+    if (!c.location) return;
+    search(''); filter(''); setView('全部任务');
+    pendingPage.current = false;
+    pageRef.current = 0;
+    pendingLocate.current = c.location.id;
+    setRequest(count => count + 1);
+  }, [c.location]);
   const token = useRef<number>(0);
   useEffect(() => {
     if (!c.location || c.location.token === token.current) return;

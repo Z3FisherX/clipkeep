@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -18,12 +19,24 @@ offline.status = 'awaitingInput'; offline.error = { code: 'DIRECTORY', message: 
 const partial = await add(queue, url('efghijklmno'));
 partial.status = 'failed'; partial.outputs = [join(root, 'remaining.m4a')];
 partial.error = { code: 'OUTPUT_DELETE_PARTIAL', message: '仍有未移动的成品' };
+const expiredVimeo = await add(queue, 'https://vimeo.com/76979873');
+expiredVimeo.recovery = 'session';
+expiredVimeo.accessMode = 'session';
+expiredVimeo.qualityId = 'expired-id';
+expiredVimeo.status = 'awaitingInput';
+expiredVimeo.error = { code: 'FORMAT_EXPIRED', message: '清晰度已失效，请重新选择画质' };
 const history = Array.from({ length: 65 }, (_, index) => ({
   ...held, id: randomUUID(), requestId: randomUUID(), identity: 'archive-' + index,
   held: undefined, status: 'done', updatedAt: Date.now() - index, info: { ...held.info, title: '历史样本 ' + index },
 }));
+history[35] = {
+  ...history[35],
+  identity: 'youtube:fghijklmnop:1',
+  info: { ...history[35].info, id: 'fghijklmnop', url: url('fghijklmnop'), title: '历史样本 35' },
+};
 queue.model.state.tasks.push(...history);
 await queue.model.save();
+await writeFile(join(root, 'access-fixture'), 'fixture');
 execFileSync(testTool('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', '-f', 'lavfi', '-i',
   'testsrc2=size=640x360:rate=24:duration=3', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '3',
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'fixture.mp4')]);
@@ -51,6 +64,20 @@ try {
   await page.getByLabel('搜索任务').fill('');
   console.log('PASS history page starts, final partial page and cross-page search');
 
+  await page.getByLabel('视频链接', { exact: true }).fill(url('fghijklmnop'));
+  await button('预览选项').click();
+  await button('开始下载').click();
+  await button('定位已有').click();
+  await page.getByText('历史记录 2 / 3').waitFor();
+  await card(history[35].id).waitFor();
+  await page.waitForFunction(id => window.document.activeElement?.getAttribute('data-task-id') === id, history[35].id);
+  await button('忽略').click();
+  await card(history[35].id).getByRole('button', { name: '更多操作', exact: true }).click();
+  await card(history[35].id).getByRole('button', { name: '删除记录', exact: true }).click();
+  await card(history[35].id).waitFor({ state: 'detached' });
+  await page.getByText('历史记录 2 / 3').waitFor();
+  console.log('PASS locating archived history keeps its resolved page across later refreshes');
+
   await button('需处理').click();
   const partialCard = card(partial.id);
   await partialCard.getByRole('button', { name: /将剩余成品移入/ }).click();
@@ -77,4 +104,37 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log('PASS cleared range, single start isolation and directory recovery');
+
+  await button('偏好设置').click();
+  const settings = page.getByRole('dialog', { name: '偏好设置' });
+  await settings.getByRole('button', { name: '网络与会话' }).click();
+  await settings.getByRole('button', { name: '登录Vimeo', exact: true }).click();
+  let accessToolbar;
+  for (let index = 0; index < 200; index++) {
+    accessToolbar = app.windows().find(win => win.url() === 'app://clipkeep/access.html');
+    if (accessToolbar) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(accessToolbar, 'Access toolbar did not open');
+  await accessToolbar.getByRole('button', { name: '使用此会话', exact: true }).click();
+  await page.waitForFunction(() => window.desktop.snapshot().then(result =>
+    result.value.access?.some(session => session.platform === 'vimeo' && session.platformAuthorized && session.ready)));
+  await settings.getByRole('button', { name: '完成', exact: true }).click();
+  await button('需处理').click();
+  const expiredCard = card(expiredVimeo.id);
+  await expiredCard.getByRole('button', { name: '重新选择画质', exact: true }).click();
+  const formatRepair = expiredCard.locator('.task-format-repair');
+  await formatRepair.waitFor();
+  assert.equal(await page.getByText('正在更新任务来源').count(), 0);
+  await formatRepair.getByLabel('恢复画质').selectOption({ index: 1 });
+  await formatRepair.getByRole('button', { name: '确认画质并继续', exact: true }).click();
+  await page.waitForFunction(id => window.desktop.snapshot().then(result =>
+    result.value.queue.tasks.some(task => task.id === id && task.status === 'done' && task.accessMode === 'session')), expiredVimeo.id);
+  const afterRepair = await tasks();
+  for (const id of [held.id, clipped.id]) {
+    const task = afterRepair.find(t => t.id === id);
+    assert.equal(task.status, 'queued'); assert.equal(task.attempt, 0); assert.equal(task.held, true);
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS platform-authorized session repairs expired formats inline without releasing held tasks');
 } finally { await app.close(); }
