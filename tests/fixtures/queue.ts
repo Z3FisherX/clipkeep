@@ -13,13 +13,14 @@ export const url = (id = 'abcdefghijk') => `https://www.youtube.com/watch?v=${id
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'clipkeep-queue-'));
   const calls: string[] = [];
-  const control = { failUrl: '', failAudio: false, delay: 15, active: 0, maximum: 0 };
+  const control = { failUrl: '', failAudio: false, delay: 15, hold: false, active: 0, maximum: 0 };
   const runner: Runner = async (binary, args, options) => {
     if (args.includes('--dump-single-json')) return JSON.stringify(mockSourceMetadata(args.at(-1)!));
     if (isYtdlpBinary(binary)) {
       calls.push(args.at(-1)!); control.active++; control.maximum = Math.max(control.maximum, control.active);
       try {
-        await new Promise(resolve => setTimeout(resolve, control.delay));
+        if (control.hold) await until(() => !control.hold || !!options?.signal?.aborted);
+        else await new Promise(resolve => setTimeout(resolve, control.delay));
         if (options?.signal?.aborted) throw new AppError('CANCELLED', '已取消');
         if (args.at(-1) === control.failUrl) throw new AppError('NETWORK', '连接中断');
         const file = args[args.indexOf('-o') + 1].replace('%(ext)s', 'mp4');

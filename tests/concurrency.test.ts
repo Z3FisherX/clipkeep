@@ -5,7 +5,7 @@ import { add, completed, fixture, until, url } from './fixtures/queue';
 
 test('default pool dispatches two independent copies and pausing stops further claims', async () => {
   const { queue, control } = await fixture();
-  control.delay = 220;
+  control.hold = true;
   const info = await queue.inspect(url(), false);
   const tasks = await Promise.all(Array.from({ length: 3 }, () => queue.enqueue({
     inspectionId: info.inspectionId!, requestId: randomUUID(), mode: 'video', qualityId: '137', useBrowser: false, allowDuplicate: true,
@@ -17,6 +17,7 @@ test('default pool dispatches two independent copies and pausing stops further c
   assert.equal(state.activeId, tasks[0].id);
   await queue.action({ action: 'pause' });
   await queue.action({ action: 'pause', id: tasks[0].id });
+  control.hold = false;
   await completed(queue);
   assert.deepEqual(tasks.map(t => t.status), ['interrupted', 'done', 'queued']);
   assert.equal(tasks[0].error, undefined);
@@ -27,7 +28,7 @@ test('default pool dispatches two independent copies and pausing stops further c
 
 test('growing and shrinking the pool keeps active workers, cancelling one leaves others running', async () => {
   const { queue, control, calls } = await fixture();
-  control.delay = 300;
+  control.hold = true;
   await queue.preferences({ concurrency: 1 });
   const tasks = [];
   for (const id of ['abcdefghijk','bcdefghijkl','cdefghijklm','defghijklmn']) tasks.push(await add(queue, url(id)));
@@ -35,6 +36,7 @@ test('growing and shrinking the pool keeps active workers, cancelling one leaves
   await queue.preferences({ concurrency: 3 }); await until(() => control.active === 3);
   await queue.preferences({ concurrency: 1 });
   await queue.action({ action: 'cancel', id: tasks[1].id });
+  control.hold = false;
   await completed(queue);
   assert.equal(control.maximum, 3); assert.equal(calls.length, 4);
   assert.deepEqual(tasks.map(task => task.status), ['done', 'cancelled', 'done', 'done']);
@@ -42,11 +44,12 @@ test('growing and shrinking the pool keeps active workers, cancelling one leaves
 
 test('shutdown drains all three tasks and restart waits for explicit resume', async () => {
   const { queue, control, create, calls } = await fixture();
-  control.delay = 200;
+  control.hold = true;
   await queue.preferences({ concurrency: 3 });
   for (const id of ['abcdefghijk','bcdefghijkl','cdefghijklm']) await add(queue, url(id));
   await queue.action({ action: 'run' }); await until(() => control.active === 3);
   await queue.shutdown();
+  control.hold = false;
   assert.equal(control.active, 0); assert.deepEqual(queue.snapshot().queue?.activeIds, []);
   const restarted = create(); await restarted.initialize();
   assert.deepEqual(restarted.snapshot().queue?.tasks.map(t => t.status), Array(3).fill('interrupted'));
@@ -58,7 +61,7 @@ test('shutdown drains all three tasks and restart waits for explicit resume', as
 test('revoking a platform cancels all its session workers and leaves a concurrent public worker intact', async () => {
   const { create, control, runner } = await fixture();
   const queue = create({ resolveAccess: async () => ({ runner }) }); await queue.initialize();
-  control.delay = 220;
+  control.hold = true;
   await queue.preferences({ concurrency: 3 });
   for (const id of ['6961737553342991651', '7696307124208422159']) {
     const info = await queue.inspect('https://www.douyin.com/video/' + id, false, undefined, { useSession: true });
@@ -67,17 +70,20 @@ test('revoking a platform cancels all its session workers and leaves a concurren
   }
   const publicJob = await add(queue);
   await queue.action({ action: 'run' }); await until(() => control.active === 3);
-  await queue.revoke('douyin'); await completed(queue);
+  await queue.revoke('douyin');
+  control.hold = false;
+  await completed(queue);
   assert.equal(publicJob.status, 'done');
   assert.deepEqual(queue.snapshot().queue!.tasks.map(t => t.status), ['awaitingInput', 'awaitingInput', 'done']);
 });
 
 test('queue-only requests remain held even when other workers can start immediately', async () => {
   const { queue, control, calls } = await fixture();
-  control.delay = 120;
+  control.hold = true;
   await add(queue, url(), { autoStart: true });
   await until(() => control.active === 1);
   const held = await add(queue, url('bcdefghijkl'), { held: true });
+  control.hold = false;
   await completed(queue);
   assert.equal(held.status, 'queued');
   assert.equal(calls.length, 1);
@@ -119,7 +125,7 @@ test('the mock playlist bridge enqueues chosen Bilibili parts with distinct pers
 
 test('running worker progress cannot replace the result of a manual engine check', async () => {
   const { create, control } = await fixture();
-  control.delay = 200;
+  control.hold = true;
   let ready = true;
   const queue = create({ detect: async () => ['yt-dlp', 'ffmpeg', 'ffprobe', 'node'].map(name => ({ name, ready, path: '/mock/' + name })) });
   await queue.initialize();
@@ -128,6 +134,7 @@ test('running worker progress cannot replace the result of a manual engine check
   await until(() => control.active === 1);
   ready = false;
   await queue.checkTools();
+  control.hold = false;
   await completed(queue);
   assert.equal(queue.snapshot().tools.filter(tool => tool.ready).length, 0);
 });
