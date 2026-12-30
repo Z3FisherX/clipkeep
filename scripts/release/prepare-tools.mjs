@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -37,7 +38,16 @@ async function prepare(name, spec, windows, downloads) {
     let bytes = await downloads.get(spec.url);
     if (spec.archiveSha256) {
       if (digest(bytes) !== spec.archiveSha256) throw new Error(target + ' archive SHA256 mismatch');
-      bytes = execFileSync(process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xOf', '-', spec.member], { input: bytes, maxBuffer: 256 * 1024 ** 2, windowsHide: true });
+      // Windows bsdtar needs a seekable ZIP to read its central directory.
+      const dir = await mkdtemp(join(tmpdir(), 'clipkeep-tools-'));
+      try {
+        const archive = join(dir, 'archive');
+        await writeFile(archive, bytes, { flag: 'wx' });
+        const tar = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+        bytes = execFileSync(tar, ['-xOf', archive, spec.member], { maxBuffer: 256 * 1024 ** 2, windowsHide: true });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     }
     if (digest(bytes) !== spec.sha256) throw new Error(target + ' SHA256 mismatch');
     const temp = target + '.' + randomUUID() + '.download';
