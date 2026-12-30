@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer, request, type Server } from 'node:http';
 import { createServer as createTcpServer, createConnection } from 'node:net';
 import { startPublicProxy, type PublicProxy } from '../electron/network/public-proxy';
-import { blockedAddress, resolvePublicAddress } from '../electron/network/public-address';
+import { resolvePublicAddress } from '../electron/network/public-address';
 import { createNetworkRunner } from '../electron/network/runner';
+import { LOCAL_POSTPROCESSOR_ARGS } from '../electron/downloads/local-input';
 function requestProxy(proxy: PublicProxy, target: string, authenticated = true): Promise<{ status: number; text: string }> {
   const endpoint = new URL(proxy.url);
   return new Promise((resolve, reject) => {
@@ -70,13 +71,32 @@ test('CONNECT tunnels pin public destinations and close active streams with the 
     });
   } finally { await proxy.close(); await new Promise<void>(resolve => echo.close(() => resolve())); }
 });
-test('guarded runner always closes its proxy, preserves argument boundaries and maps blocked resources', async () => {
+test('guarded runner handles supported platform requests, preserves the separator, and closes the authenticated proxy', async () => {
   let closes = 0;
-  const proxy: PublicProxy = { url: 'http://local-proxy', wasBlocked: () => true, close: async () => { closes++; } };
+  let blocked = false;
+  let received: string[] = [];
+  const proxy: PublicProxy = { url: 'http://local-proxy', wasBlocked: () => blocked, close: async () => { closes++; } };
+  const target = 'https://www.youtube.com/watch?v=abcdefghijk';
   const runner = createNetworkRunner(async (_binary, args) => {
-    assert.deepEqual(args, ['--dump-single-json', '--proxy', proxy.url, '--', 'https://media.example.com/video']);
-    throw blockedAddress();
-  }, async () => proxy);
-  await assert.rejects(runner('/mock/yt-dlp', ['--dump-single-json', '--', 'https://media.example.com/video'], { platform: 'generic' }), { code: 'PUBLIC_ADDRESS' });
+    received = args;
+    if (blocked) throw new Error('fixture request rejected');
+    return 'fixture';
+  }, async url => {
+    assert.equal(url, target);
+    return proxy;
+  });
+  assert.equal(await runner('/mock/yt-dlp', ['--version']), 'fixture');
+  assert.deepEqual(received, ['--version']);
+  assert.equal(closes, 0);
+  assert.equal(await runner('C:\\custom\\parser.exe', ['--dump-single-json', '--', target], { platform: 'youtube' }), 'fixture');
+  assert.deepEqual(received, [
+    '--dump-single-json', '--proxy', proxy.url, '--downloader', 'native', '--downloader-args', LOCAL_POSTPROCESSOR_ARGS,
+    '--postprocessor-args', LOCAL_POSTPROCESSOR_ARGS, '--', target,
+  ]);
   assert.equal(closes, 1);
+  blocked = true;
+  await assert.rejects(runner('/mock/yt-dlp', ['--dump-single-json', '--', target], { platform: 'youtube' }),
+    { code: 'PUBLIC_ADDRESS' });
+  assert.equal(closes, 2);
+  await assert.rejects(runner('/mock/yt-dlp', ['--dump-single-json'], { platform: 'youtube' }), { code: 'INPUT' });
 });

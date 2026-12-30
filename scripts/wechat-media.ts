@@ -1,16 +1,18 @@
+import { testTools } from './test-tools';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { run, type Runner } from '../electron/process';
+import { createAppRunner, type Runner } from '../electron/process';
 import { DownloadService } from '../electron/service';
 import { createWechatRunner } from '../electron/wechat/runner';
 import { wechatTransport, WECHAT_URL } from '../tests/fixtures/wechat';
-import type { Job, Tools } from '../shared/contracts';
+import type { Job } from '../shared/contracts';
 const report = resolve('evidence/wechat-integration-20261030');
 await mkdir(report, { recursive: true });
 const root = await mkdtemp(join(report, 'media-'));
-const tools: Tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const tools = testTools();
+const run = await createAppRunner(root);
 await run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=24:duration=3',
   '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'fixture.mp4')]);
 const bytes = await readFile(join(root, 'fixture.mp4'));

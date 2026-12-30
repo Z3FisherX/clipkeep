@@ -1,39 +1,44 @@
 import { z } from 'zod';
 import { AppError } from '../errors';
 import type { ReleaseInfo } from '../../shared/maintenance';
+import type { ProxyFactory } from '../network/runner';
+import { parserAsset, applicationTarget } from './platform';
+import { readUpdate } from './download';
+
 const releaseSchema = z.object({ tag_name: z.string(), html_url: z.string().url(), body: z.string().nullish(),
   assets: z.array(z.object({ name: z.string(), browser_download_url: z.string().url(), digest: z.string().nullish() })) });
 const REPOSITORIES = { application: 'Z3FisherX/clipkeep', parser: 'yt-dlp/yt-dlp' };
-export async function readRelease(kind: keyof typeof REPOSITORIES): Promise<ReleaseInfo> {
+export const parserVersion = /^20\d{2}\.\d{2}\.\d{2}$/;
+export const applicationVersion = /^v?\d+\.\d+\.\d+$/;
+interface ReleaseOptions { platform?: NodeJS.Platform; arch?: NodeJS.Architecture; createProxy?: ProxyFactory }
+export async function readRelease(kind: keyof typeof REPOSITORIES, { platform, arch, createProxy }: ReleaseOptions = {}): Promise<ReleaseInfo> {
   const repository = REPOSITORIES[kind];
-  const response = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/vnd.github+json' } });
-  if (!response.ok) throw new AppError('UPDATE_NETWORK', `版本查询返回 ${response.status}，可稍后重试`);
-  const release = releaseSchema.parse(await response.json());
-  if (!release.html_url.startsWith(`https://github.com/${repository}/releases/`)) throw new AppError('UPDATE_SOURCE', '发行来源需要检查');
-  const asset = release.assets.find(value => value.name === 'yt-dlp_macos');
-  const info: ReleaseInfo = { version: release.tag_name, url: release.html_url, notes: (release.body ?? '').slice(0, 6000) };
-  if (kind === 'parser' && asset) {
-    const prefix = `https://github.com/yt-dlp/yt-dlp/releases/download/${release.tag_name}/`;
-    if (!/^\d{4}\.\d{2}\.\d{2}$/.test(release.tag_name) || asset.browser_download_url !== prefix + 'yt-dlp_macos') throw new AppError('UPDATE_SOURCE', '解析器来源需要检查');
-    const checksums = await fetch(prefix + 'SHA2-256SUMS', { signal: AbortSignal.timeout(20000) });
-    if (!checksums.ok) throw new AppError('UPDATE_CHECKSUM', '请重新获取官方校验清单');
-    const hash = (await checksums.text()).match(/^([a-f0-9]{64})\s+\*?yt-dlp_macos$/m)?.[1];
-    if (!hash || asset.digest && asset.digest !== `sha256:${hash}`) throw new AppError('UPDATE_CHECKSUM', '官方校验清单需要检查');
-    info.sha256 = hash; info.assetUrl = asset.browser_download_url;
-  }
-  if (kind === 'application') await applicationAsset(release, info);
+  const settings = { limit: 2 * 1024 ** 2, timeout: 20_000, createProxy };
+  const body = await readUpdate(`https://api.github.com/repos/${repository}/releases/latest`, {
+    ...settings, headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Clipkeep' },
+  });
+  const release = releaseSchema.parse(JSON.parse(body.toString('utf8')));
+  const url = `https://github.com/${repository}/releases/`, tag = release.tag_name;
+  if (!(kind === 'parser' ? parserVersion : applicationVersion).test(tag) || release.html_url !== url + 'tag/' + tag)
+    throw new AppError('UPDATE_SOURCE', '发行来源需要检查');
+  const info: ReleaseInfo = { version: tag, url: release.html_url, notes: (release.body ?? '').slice(0, 6000) };
+  const assetName = kind === 'parser' ? parserAsset(platform) : `Clipkeep-${tag.replace(/^v/, '')}-${applicationTarget(platform, arch).suffix}.zip`;
+  const asset = release.assets.find(value => value.name === assetName);
+  if (!asset) return info;
+  const prefix = url + 'download/' + tag + '/';
+  const sumName = kind === 'parser' ? 'SHA2-256SUMS' : 'SHA256SUMS.txt';
+  const checksum = release.assets.find(value => value.name === sumName);
+  if (kind === 'application' && !checksum) return info;
+  if (asset.browser_download_url !== prefix + assetName || checksum && checksum.browser_download_url !== prefix + sumName)
+    throw new AppError('UPDATE_SOURCE', '发行文件来源需要检查');
+  const hashes = await readUpdate(prefix + sumName, settings);
+  const matches = hashes.toString('utf8').split(/\r?\n/).flatMap(line => {
+    const match = /^([a-f0-9]{64})[ \t]+\*?([^\r\n]+)$/.exec(line);
+    return match?.[2] === assetName ? [match[1]] : [];
+  });
+  const [hash] = matches;
+  if (matches.length !== 1 || asset.digest && asset.digest !== `sha256:${hash}`) throw new AppError('UPDATE_CHECKSUM', '官方校验清单需要检查');
+  info.sha256 = hash;
+  info.assetUrl = asset.browser_download_url;
   return info;
-}
-async function applicationAsset(release: z.infer<typeof releaseSchema>, info: ReleaseInfo) {
-  const name = `Clipkeep-${release.tag_name.replace(/^v/, '')}-mac-arm64.zip`;
-  const asset = release.assets.find(value => value.name === name), checksum = release.assets.find(value => value.name === 'SHA256SUMS.txt');
-  if (!asset || !checksum) return;
-  const prefix = `https://github.com/Z3FisherX/clipkeep/releases/download/${release.tag_name}/`;
-  if (asset.browser_download_url !== prefix + name || checksum.browser_download_url !== prefix + 'SHA256SUMS.txt') throw new AppError('UPDATE_SOURCE', '应用发行来源需要检查');
-  const response = await fetch(checksum.browser_download_url, { signal: AbortSignal.timeout(20000) });
-  if (!response.ok) throw new AppError('UPDATE_CHECKSUM', '应用发行校验清单需要重试');
-  const line = (await response.text()).split('\n').find(value => value.trim().endsWith(name));
-  const hash = line?.match(/^([a-f0-9]{64})\s+\*?(.+)$/);
-  if (!hash || hash[2] !== name) throw new AppError('UPDATE_CHECKSUM', '应用发行校验清单需要检查');
-  info.sha256 = hash[1]; info.assetUrl = asset.browser_download_url;
 }

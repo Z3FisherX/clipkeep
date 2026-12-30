@@ -1,5 +1,10 @@
 import type { QuickGroup, Snapshot } from '../shared/contracts';
-import type { TaskRecord } from '../shared/tasks';
+import type { QueueState, TaskRecord } from '../shared/tasks';
+
+export function activeTaskIds(queue?: QueueState): ReadonlySet<string> {
+  const ids = queue?.activeIds ?? (queue?.activeId ? [queue.activeId] : []);
+  return new Set(ids);
+}
 
 export interface DownloadNotice { title: string; body: string }
 interface Batch {
@@ -29,6 +34,7 @@ export class NotificationSummary {
 
   update(state: Snapshot, input?: QuickGroup): DownloadNotice[] {
     const notices: DownloadNotice[] = [];
+    const activeIds = activeTaskIds(state.queue);
     const requests = input && [...new Set(input.requestIds)].sort();
     const key = requests?.join(',');
     if (input?.action === 'begin' && requests && key && !this.batches.has(key) && !this.recent.includes(key)) {
@@ -41,7 +47,7 @@ export class NotificationSummary {
         const byRequest = new Map(state.queue.tasks.map(task => [task.requestId, task]));
         for (const [id, batch] of this.batches) {
           const end = input?.action === 'end' && key === id ? input : undefined;
-          const result = this.collect(batch, byRequest, state.queue.activeId, end);
+          const result = this.collect(batch, byRequest, activeIds, end);
           if (result) {
             notices.push(result); this.batches.delete(id);
             this.recent.push(id);
@@ -50,16 +56,18 @@ export class NotificationSummary {
         }
       }
     }
-    const job = state.job;
-    if (!input && job && ['done', 'failed'].includes(job.status) && state.queue?.activeId !== job.id
-      && (!state.queue || state.queue.tasks.some(task => task.id === job.id)) && this.notified.get(job.id) !== job.attempt) {
-      this.notified.set(job.id, job.attempt);
-      notices.push({ title: job.status === 'done' ? '拾片 · 下载完成' : '拾片 · 任务需要处理', body: job.info.title });
+    if (!input) {
+      const visible = state.queue?.tasks ?? (state.job ? [state.job] : []);
+      for (const task of visible) {
+        if (activeIds.has(task.id) || !['done', 'failed'].includes(task.status) || this.notified.get(task.id) === task.attempt) continue;
+        this.notified.set(task.id, task.attempt);
+        notices.push({ title: task.status === 'done' ? '拾片 · 下载完成' : '拾片 · 任务需要处理', body: task.info.title });
+      }
     }
     return state.preferences?.notifications === false ? [] : notices;
   }
 
-  private collect(batch: Batch, byRequest: Map<string, TaskRecord>, activeId?: string, end?: QuickGroup) {
+  private collect(batch: Batch, byRequest: Map<string, TaskRecord>, activeIds: ReadonlySet<string>, end?: QuickGroup) {
     // Close membership when reading finishes. A later manual submission is a separate download.
     if (!batch.closed) {
       for (const id of batch.requests) if (byRequest.has(id)) batch.seen.add(id);
@@ -69,7 +77,7 @@ export class NotificationSummary {
     let waiting = false;
     for (const task of tasks) {
       // The scheduler can still reclassify a failure while a worker is finishing.
-      if (task.id === activeId || !['done', 'failed', 'awaitingInput', 'cancelled'].includes(task.status)) waiting = true;
+      if (activeIds.has(task.id) || !['done', 'failed', 'awaitingInput', 'cancelled'].includes(task.status)) waiting = true;
       else this.notified.set(task.id, task.attempt);
     }
     if (batch.closed && !waiting) return summarize(batch, tasks);

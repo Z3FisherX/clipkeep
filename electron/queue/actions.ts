@@ -8,16 +8,26 @@ import { checkDirectory } from './files';
 import { cleanTaskRecovery } from '../files/recovery';
 export async function perform(model: QueueModel, scheduler: Scheduler, input: TaskAction) {
   if (input.action === 'run') {
-    model.state.tasks.forEach(t => { if (t.status === 'interrupted') t.status = 'queued'; });
-    await model.save(); model.runState = 'running'; model.message = undefined; scheduler.kick(); model.emit(); return;
+    model.state.tasks.forEach(t => { t.held = undefined; if (t.status === 'interrupted') t.status = 'queued'; });
+    await model.save(); model.requested.clear(); model.runState = 'running'; model.message = undefined; scheduler.kick(); model.emit(); return;
   }
-  if (input.action === 'pause') { model.runState = 'held'; model.emit(); return; }
+  if (input.action === 'pause' && input.id) {
+    const task = model.task(input.id);
+    if (model.active.has(task.id)) await scheduler.cancel(task.id, true);
+    return;
+  }
+  if (input.action === 'pause') { model.requested.clear(); model.runState = 'held'; model.emit(); return; }
   if (input.action === 'retryNetwork') return retryNetwork(model, scheduler, input.ids);
   if (input.action === 'clearHistory') {
-    for (const task of model.state.tasks.filter(t => isFinished(t) && t.id !== model.active?.id)) await cleanTaskRecovery(task);
-    model.state.tasks.filter(t => isFinished(t) && t.id !== model.active?.id).forEach(task => model.runtime.delete(task.id));
-    model.state.tasks = model.state.tasks.filter(t => !isFinished(t) || t.id === model.active?.id);
-    await model.store.replace(model.state); model.historyVersion++; model.emit(); return;
+    for (const task of model.state.tasks.filter(t => isFinished(t) && !model.active.has(t.id))) await cleanTaskRecovery(task);
+    model.state.tasks.filter(t => isFinished(t) && !model.active.has(t.id)).forEach(task => model.runtime.delete(task.id));
+    model.state.tasks = model.state.tasks.filter(t => !isFinished(t) || model.active.has(t.id));
+    await model.store.replace(model.state);
+    model.refreshHistory(model.state.tasks); model.emit();
+    try {
+      await model.options.thumbnails?.clearUnused(new Set(model.state.tasks.flatMap(t => t.info.thumbnail ? [t.info.thumbnail] : [])));
+    } catch { throw new AppError('THUMBNAIL', '历史记录已清空，部分封面未能清理，请检查目录权限后再次清理'); }
+    return;
   }
   const task = model.task(input.id);
   if (input.action === 'cancel') {
@@ -26,9 +36,17 @@ export async function perform(model: QueueModel, scheduler: Scheduler, input: Ta
     else { task.status = 'cancelled'; task.phase = '已取消'; task.updatedAt = Date.now(); }
     await model.save(); model.emit(); return;
   }
-  if (model.active?.id === task.id || ['running', 'cancelling'].includes(task.status)) throw new AppError('BUSY', '请等待当前任务完成收尾');
+  if (model.active.has(task.id) || ['running', 'cancelling'].includes(task.status)) throw new AppError('BUSY', '请等待当前任务完成收尾');
   if (input.action === 'retry' || input.action === 'retryNow') {
-    task.status = 'queued'; task.phase = '等待重试'; task.error = undefined; task.updatedAt = Date.now();
+    if (input.directory) {
+      if (task.outputs.length) throw new AppError('DIRECTORY', '已有成品，请关联移动后的文件夹或重新下载');
+      const directory = await checkDirectory(input.directory);
+      // Leave any inaccessible partial data untouched. New work gets a separate task folder.
+      task.settings = { ...task.settings, directory };
+      task.directory = '';
+      task.revision++;
+    }
+    task.held = undefined; task.status = 'queued'; task.phase = '等待重试'; task.error = undefined; task.updatedAt = Date.now();
     model.visible.add(task.id);
     if (input.action === 'retryNow') model.state.tasks = [task, ...model.state.tasks.filter(value => value.id !== task.id)];
   } else if (input.action === 'remove') {
@@ -42,13 +60,18 @@ export async function perform(model: QueueModel, scheduler: Scheduler, input: Ta
     model.state.tasks.splice(before ? model.state.tasks.indexOf(before) : model.state.tasks.length, 0, task);
   } else if (input.action === 'edit') await edit(model, input);
   await model.save();
-  if (input.action === 'retryNow') model.runState = 'running';
+  if (input.action === 'retryNow') {
+    // Retry keeps its queue priority, but a user-paused queue or a directory repair stays scoped.
+    if (model.runState === 'held' || input.directory) model.requestStart(task.id);
+    else model.runState = 'running';
+  }
+  if (input.action === 'remove') model.requested.delete(task.id);
   model.emit(); scheduler.kick();
 }
 async function retryNetwork(model: QueueModel, scheduler: Scheduler, ids?: string[]) {
   const requested = new Set(ids);
   const eligible = model.state.tasks.filter(task => requested.has(task.id) && model.visible.has(task.id)
-    && task.id !== model.active?.id && canRetryNetwork(task) && (task.recovery === 'public' || model.runtime.has(task.id)));
+    && !model.active.has(task.id) && canRetryNetwork(task) && (task.recovery === 'public' || model.runtime.has(task.id)));
   if (!eligible.length) return;
   const retry = new Set(eligible);
   const queued = { status: 'queued' as const, phase: '等待重试', detail: '', error: undefined, updatedAt: Date.now() };

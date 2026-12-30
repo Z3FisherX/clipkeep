@@ -34,6 +34,10 @@ test('history clamps a deleted last page, filtered pages, and an empty cleared h
     task.status = 'done'; task.updatedAt = index + 1;
   }
   const last = queue.history({ page: 1 }); assert.equal(last.items.length, 1);
+  queue.model.visible.clear();
+  const located = queue.history({ archived: true, category: 'completed', id: last.items[0].id });
+  assert.equal(located.page, 1); assert.equal(located.items.length, 1); assert.equal(located.completed, 31);
+  assert.equal(queue.history({ archived: true, category: 'attention' }).total, 0);
   await queue.action({ action: 'remove', id: last.items[0].id });
   const clamped = queue.history({ page: 1 });
   assert.equal(clamped.page, 0); assert.equal(clamped.total, 30); assert.equal(clamped.items.length, 30);

@@ -1,3 +1,4 @@
+import { isYtdlpBinary } from '../process/platform';
 import type { Runner } from '../process';
 import type { VideoSource } from '../sources/urls';
 import { AppError } from '../errors';
@@ -14,7 +15,7 @@ export function createWechatRunner(runner: Runner, source: VideoSource, transpor
   active: () => boolean, expired: () => void = () => {}): Runner {
   let inspected: WechatMedia | undefined;
   return async (binary, args, options = {}) => {
-    if (!binary.endsWith('yt-dlp') || !args.includes('--')) return runner(binary, args, options);
+    if (!isYtdlpBinary(binary) || !args.includes('--')) return runner(binary, args, options);
     checkActive(active, options.signal);
     if (args.at(-1) !== source.url || args.includes('--cookies-from-browser'))
       throw new AppError('AUTH_SCOPE', '视频号使用已授权的元宝会话解析当前分享链接。');

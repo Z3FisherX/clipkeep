@@ -1,14 +1,15 @@
 import { AppError } from './validation';
 import { platformName, type PlatformId } from '../shared/platforms';
-export function classifyFailure(message: string, useBrowser = false, platform: PlatformId = 'youtube'): AppError {
+export function classifyFailure(message: string, useBrowser = false, platform: PlatformId = 'youtube', os: NodeJS.Platform = process.platform): AppError {
+  const windowsHelp = 'Windows 可能限制 Chrome 登录态读取。支持应用内登录的平台请使用隔离网页会话，其他平台可尝试公开链接。';
   const site = platformName(platform);
   // Match actual ERROR lines first: yt-dlp help text often mentions cookies for unrelated errors.
   const errors = message.split('\n').filter(line => /^ERROR:/i.test(line));
   const reason = (errors.length ? errors.join('\n') : message).split(/\b(?:See\s+https?:|Use --cookies)/i)[0];
   if (useBrowser && /permission denied|operation not permitted|\bEACCES\b|\bEPERM\b/i.test(reason))
-    return new AppError('BROWSER_PERMISSION', 'macOS 拒绝读取 Chrome 登录态。请本人在“系统设置 → 隐私与安全 → 文件与文件夹 → 拾片”中允许访问 Google Chrome，然后重试。');
+    return new AppError('BROWSER_PERMISSION', os === 'win32' ? windowsHelp : 'macOS 拒绝读取 Chrome 登录态。请本人在“系统设置 → 隐私与安全 → 文件与文件夹 → 拾片”中允许访问 Google Chrome，然后重试。');
   if (/keychain|decrypt|failed to (?:copy|load|read).*cookie|could not (?:copy|load|read).*cookie|could not find.*cookies database|unable to (?:copy|load|read).*cookie/i.test(reason))
-    return new AppError('BROWSER_AUTH_FAILED', '无法读取 Chrome 的本地登录态。请先检查 macOS 中拾片访问 Google Chrome 的权限，再确认 Chrome 默认配置；如出现钥匙串授权，请本人处理。');
+    return new AppError('BROWSER_AUTH_FAILED', os === 'win32' ? windowsHelp : '无法读取 Chrome 的本地登录态。请先检查 macOS 中拾片访问 Google Chrome 的权限，再确认 Chrome 默认配置；如出现钥匙串授权，请本人处理。');
   if (/not a bot|confirm you.?re not|confirm you are not/i.test(reason))
     return new AppError(useBrowser ? 'BOT_CHECK_WITH_BROWSER' : 'BOT_CHECK', useBrowser
       ? `已尝试使用 Chrome 登录态，${site}仍要求机器人验证。请先在 Chrome 默认配置中打开此视频，亲自完成验证后再试。`

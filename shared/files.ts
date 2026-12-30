@@ -1,7 +1,10 @@
 import type { Job } from './contracts';
 export interface StorageUsage { outputBytes: number; recoveryBytes: number; reclaimableBytes: number; freeBytes: number; retentionDays: number }
-export function outputExtension(job: Pick<Job, 'mode' | 'encoding'>) {
-  return job.encoding === 'original' ? job.mode === 'audio' ? 'mka' : 'mkv' : job.mode === 'audio' ? 'm4a' : 'mp4';
+export function audioExtension(job: Pick<Job, 'encoding' | 'audioFormat'>) {
+  return job.audioFormat ?? (job.encoding === 'original' ? 'mka' : 'm4a');
+}
+export function outputExtension(job: Pick<Job, 'mode' | 'encoding' | 'audioFormat'>) {
+  return job.mode === 'audio' ? audioExtension(job) : job.encoding === 'original' ? 'mkv' : 'mp4';
 }
 export function estimateSpace(job: Pick<Job, 'info' | 'mode' | 'qualityId' | 'encoding'>) {
   const height = job.info.qualities.find(quality => quality.id === job.qualityId)?.height ?? 1080;

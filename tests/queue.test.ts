@@ -10,7 +10,7 @@ import { checkSelection } from '../electron/queue/validation';
 import { mockMetadata } from '../electron/mock';
 import { sanitizeMetadata } from '../electron/validation';
 test('queue accepts new reads during download, preserves each source, and runs one worker', async () => {
-  const { queue, calls, control } = await fixture(); control.delay = 80;
+  const { queue, calls, control } = await fixture(); control.delay = 80; await queue.preferences({ concurrency: 1 });
   await add(queue); await queue.action({ action: 'run' });
   await until(() => calls.length === 1);
   await add(queue, url('bcdefghijkl')); await add(queue, url('cdefghijklm'));
@@ -51,7 +51,7 @@ test('failure is recorded and the following task still completes', async () => {
   assert.equal(queue.history({ status: 'failed' }).total, 1);
 });
 test('pause finishes the active task; cancellation releases its slot before next execution', async () => {
-  const { queue, calls, control } = await fixture(); control.delay = 80;
+  const { queue, calls, control } = await fixture(); control.delay = 80; await queue.preferences({ concurrency: 1 });
   const a = await add(queue), b = await add(queue, url('bcdefghijkl'));
   await queue.action({ action: 'run' }); await until(() => calls.length === 1);
   await queue.action({ action: 'pause' }); await completed(queue);

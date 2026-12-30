@@ -1,3 +1,4 @@
+import { testTools } from './test-tools';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -6,13 +7,15 @@ import { run, type Runner } from '../electron/process';
 import { executeJob } from '../electron/pipeline';
 import { sanitizeMetadata } from '../electron/sources/metadata';
 import { AppError } from '../electron/errors';
-import type { Job, OutputMode, Tools } from '../shared/contracts';
+import type { Job, OutputMode } from '../shared/contracts';
 interface FixtureFormat {
   format_id: string; ext: string; url: string; vcodec?: string; acodec?: string; height?: number; width?: number; protocol?: string;
 }
 interface Scenario { name: string; url: string; id: string; mode: OutputMode; formats: FixtureFormat[]; duration?: number; failNormalize?: boolean }
+const report = resolve('evidence/multiplatform-20261023');
+await mkdir(report, { recursive: true });
 const root = await mkdtemp(resolve('evidence/runtime-multiplatform-media-'));
-const tools: Tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const tools = testTools();
 const ffmpeg = (args: string[]) => run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', ...args]);
 await ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x568:rate=24:duration=3', '-f', 'lavfi', '-i',
   'sine=frequency=440:sample_rate=48000:duration=3', '-c:v', 'libx264', '-g', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'muxed.mp4')]);
@@ -76,6 +79,6 @@ try {
   await executeScenario({ name: 'xiaohongshu-hls', url: xhs, id: '674051740000000007027a15', mode: 'both', duration: 3,
     formats: [{ format_id: 'hls', ext: 'mp4', url: `${base}/stream.m3u8`, vcodec: 'h264', acodec: 'aac', protocol: 'm3u8_native' }] });
   await executeScenario({ name: 'retry-reuses-complete-download', url: xhs, id: '674051740000000007027a15', mode: 'both', duration: 3, formats: muxed, failNormalize: true });
-  await writeFile('evidence/multiplatform-20261023/media-results.json', JSON.stringify({ passed: true, date: new Date().toISOString(), root, outcomes, hits,
+  await writeFile(join(report, 'media-results.json'), JSON.stringify({ passed: true, date: new Date().toISOString(), root, outcomes, hits,
     scope: 'Actual yt-dlp, FFmpeg and ffprobe with generated local media; platform network is tested separately.' }, null, 2));
 } finally { await new Promise<void>(resolve => server.close(() => resolve())); }

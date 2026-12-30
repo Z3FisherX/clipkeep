@@ -51,6 +51,6 @@ window.desktop = {
   retry: async () => runJob({ mode: state.job.mode, qualityId: state.job.qualityId }, true),
   cancel: async () => { clearTimers(); state.inspecting = false; if (state.job) { state.job.status = 'cancelled'; state.job.phase = '已取消'; state.job.detail = '临时文件已保留，可以重试。'; } emit(); return ok(); },
   chooseDirectory: async () => { state.saveDirectory = '/Users/you/Movies/我的视频收藏'; emit(); return ok(state.saveDirectory); },
-  openAccess: async () => ok(), clearAccess: async () => ok(),
+  openAccess: async () => ok({ requestId: window.crypto.randomUUID() }), clearAccess: async () => ok(),
   openFolder: async () => ok(), openVideo: async () => ok(),
 };

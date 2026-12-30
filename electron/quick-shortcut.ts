@@ -69,7 +69,7 @@ export class QuickShortcut {
     const onPress = () => { if (this.enabled && !this.changing) this.trigger(); };
     try { this.enabled = this.registry.register(ACCELERATOR, onPress); }
     catch { this.enabled = false; }
-    if (!this.enabled) throw new AppError('SHORTCUT_CONFLICT', '无法启用全局快捷键，请检查 Command + Shift + D 是否已被其他应用占用');
+    if (!this.enabled) throw new AppError('SHORTCUT_CONFLICT', '无法启用全局快捷键，请检查 ' + (process.platform === 'win32' ? 'Ctrl' : 'Command') + ' + Shift + D 是否已被其他应用占用');
   }
   private async persist(enabled: boolean) {
     await mkdir(this.root, { recursive: true, mode: 0o700 });

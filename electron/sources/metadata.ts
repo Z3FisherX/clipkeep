@@ -5,9 +5,11 @@ import { platformName } from '../../shared/platforms';
 import { AppError } from '../errors';
 import { parseSource, type VideoSource } from './urls';
 import { assertSourceIdentity, publicVideoId, selectedMetadata } from './identity';
+import { subtitleLanguages } from '../downloads/subtitles';
 const formatSchema = z.object({
   format_id: z.string(), ext: z.string().optional(), vcodec: z.string().nullable().optional(),
   acodec: z.string().nullable().optional(), height: z.number().nullable().optional(), width: z.number().nullable().optional(),
+  fps: z.number().nullish(), filesize: z.number().nullish(), filesize_approx: z.number().nullish(),
   tbr: z.number().nullable().optional(), abr: z.number().nullable().optional(),
   duration: z.number().nullable().optional(), has_drm: z.boolean().nullable().optional(),
   protocol: z.string().nullable().optional(),
@@ -29,20 +31,27 @@ const isAudio = (f: MediaFormat) => f.vcodec === 'none' || ['m4a', 'mp3', 'aac',
 const hasAudio = (f: MediaFormat) => f.acodec !== 'none';
 function selectFormats(formats: MediaFormat[], source: VideoSource): { qualities: Quality[]; audioId?: string; audioFromVideo: boolean } {
   const available = formats.filter(f => !f.has_drm && /^[\w.-]{1,100}$/.test(f.format_id)
-    && (source.platform !== 'generic' || ['http', 'https', 'm3u8_native', 'http_dash_segments'].includes(f.protocol ?? 'https')));
-  const audio = available.filter(f => isAudio(f) && (source.platform !== 'youtube' || (f.ext === 'm4a' && isAac(f))))
+    && ['http', 'https', 'm3u8_native', 'http_dash_segments'].includes(f.protocol ?? 'https'));
+  const audio = available.filter(f => isAudio(f) && (source.platform !== 'youtube' || isAac(f) || f.acodec === 'opus'))
     .sort((a, b) => Number(isAac(b)) - Number(isAac(a)) || (b.abr ?? b.tbr ?? 0) - (a.abr ?? a.tbr ?? 0))[0];
   const videos = available.filter(f => !isAudio(f) && (hasAudio(f) || audio || source.platform !== 'youtube')
-    && (source.platform !== 'youtube' || (f.ext === 'mp4' && isH264(f) && (f.acodec === 'none' || isAac(f)))))
+    && (source.platform !== 'youtube' || isH264(f) || /^(vp0?9|av01|av1)/i.test(f.vcodec ?? '')))
     .sort((a, b) => Number(isH264(b)) - Number(isH264(a)) || (b.tbr ?? 0) - (a.tbr ?? 0));
-  const dimensions = [...new Set(videos.map(f => `${f.width ?? 0}:${f.height ?? 0}`))];
+  const codecOf = (f: MediaFormat) => isH264(f) ? 'H.264' : /^vp0?9/i.test(f.vcodec ?? '') ? 'VP9'
+    : /^av0?1/i.test(f.vcodec ?? '') ? 'AV1' : undefined;
+  const key = (f: MediaFormat) => [f.width ?? 0, f.height ?? 0, codecOf(f), Math.round(f.fps ?? 0)].join(':');
+  const dimensions = [...new Set(videos.map(key))];
   const qualities = dimensions.map(dimension => {
-    const f = videos.find(video => `${video.width ?? 0}:${video.height ?? 0}` === dimension)!;
+    const f = videos.find(video => key(video) === dimension)!;
     const height = Math.max(0, f.height ?? 0), width = f.width && f.width > 0 ? f.width : undefined;
-    const label = width && width < height ? `${width} × ${height}` : height ? `${height}p` : '原始画质';
-    return { id: f.format_id, height, width, label, hasAudio: hasAudio(f),
-      needsConversion: !isH264(f) || (hasAudio(f) && !isAac(f)) };
-  }).sort((a, b) => (b.width ? Math.min(b.width, b.height) : b.height) - (a.width ? Math.min(a.width, a.height) : a.height));
+    const size = width && width < height ? `${width} × ${height}` : height ? `${height}p` : '原始画质';
+    const codec = codecOf(f), fps = f.fps && f.fps > 0 ? Math.round(f.fps) : undefined;
+    const label = source.platform === 'youtube' ? [size, height >= 2160 ? '4K' : height >= 1440 ? '2K' : '',
+      fps ? String(fps) + 'fps' : '', codec ? '· ' + codec : ''].filter(Boolean).join(' ') : size;
+    return { id: f.format_id, height, width, label, codec, fps, bytes: f.filesize ?? f.filesize_approx ?? undefined, hasAudio: hasAudio(f),
+      needsConversion: !isH264(f) || (hasAudio(f) ? !isAac(f) : !!audio && !isAac(audio)) };
+  }).sort((a, b) => (b.width ? Math.min(b.width, b.height) : b.height) - (a.width ? Math.min(a.width, a.height) : a.height)
+    || Number(a.needsConversion) - Number(b.needsConversion) || (b.fps ?? 0) - (a.fps ?? 0));
   const muxedAudio = videos.filter(hasAudio).sort((a, b) => (a.tbr ?? Infinity) - (b.tbr ?? Infinity))[0];
   return { qualities, audioId: audio?.format_id ?? muxedAudio?.format_id, audioFromVideo: !audio && !!muxedAudio };
 }
@@ -64,7 +73,7 @@ export function sanitizeMetadata(raw: unknown, url: string, source: VideoSource 
   if (!selected.audioId && !selected.qualities.length) throw new AppError('FORMAT',
     data.formats.some(f => f.has_drm) ? '这个视频使用版权保护，请使用平台提供的离线功能。' : '请确认这条内容包含可播放的视频或音频，然后重新读取。');
   const durations = data.formats.map(f => f.duration).filter((value): value is number => typeof value === 'number' && value > 0);
-  return { id: publicVideoId(data, source), platform: source.platform, url: source.publicUrl, title: data.title.slice(0, 300),
+  return { subtitleLanguages: subtitleLanguages(selectedMetadata(raw, source)), id: publicVideoId(data, source), platform: source.platform, url: source.publicUrl, title: data.title.slice(0, 300),
     duration: data.duration && data.duration > 0 ? data.duration : durations.length ? durations.reduce((max, value) => Math.max(max, value), 0) : undefined,
     videoIndex: source.part, videoCount: data.clipkeep_count && data.clipkeep_count > 1 ? Math.min(100, data.clipkeep_count) : undefined,
     hasAudio: data.formats.some(f => !f.has_drm && f.acodec && f.acodec !== 'none') ? true

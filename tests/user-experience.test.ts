@@ -22,6 +22,11 @@ test('current area retains successful, failed and cancelled results; restart exp
   assert.equal(queue.history({}).total, 3);
   const restarted = create(); await restarted.initialize();
   assert.equal(restarted.snapshot().queue!.tasks.length, 0); assert.equal(restarted.history({}).total, 3);
+  assert.equal(queue.history({ archived: true }).total, 0);
+  const page = restarted.history({ archived: true, category: 'attention', platform: first.info.platform });
+  assert.equal(page.completed, 1); assert.equal(page.attention, 2); assert.equal(page.total, 2);
+  assert.ok(page.items.every(task => task.status !== 'done'));
+  assert.equal(restarted.history({ archived: true, platform: 'vimeo' }).total, 0);
   await access(await restarted.taskPath(first.id, 0));
 });
 
@@ -42,9 +47,11 @@ test('duplicate failure carries a directly locatable record and content version 
   try { await add(queue); assert.fail('duplicate expected'); }
   catch (error) { assert.equal(friendlyError(error).taskId, first.id); }
   const revision = queue.snapshot().queue!.historyVersion;
+  await queue.preferences({ quality: '720' });
   first.percent = 25; queue.model.emit();
   assert.equal(queue.snapshot().queue!.historyVersion, revision);
   await queue.action({ action: 'cancel', id: first.id });
+  assert.ok(queue.snapshot().queue!.historyVersion! > revision!);
   assert.equal(queue.history({ id: first.id }).items[0].id, first.id);
 });
 
@@ -122,7 +129,7 @@ test('recovery cleanup rejects foreign links; relocated outputs require original
   await writeFile(linked.outputs[0], 'changed');
   await assert.rejects(relinkTask(task, moved, tools, runner), { code: 'FILE_IDENTITY' });
   const foreign = join(root, 'foreign'); await writeFile(foreign, 'keep');
-  await symlink(foreign, join(moved, '.work/foreign'));
+  await symlink(foreign, join(moved, '.work/foreign'), 'file');
   await assert.rejects(cleanTaskRecovery(linked), { code: 'DIRECTORY' }); assert.equal(await readFile(foreign, 'utf8'), 'keep');
 });
 

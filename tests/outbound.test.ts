@@ -58,3 +58,38 @@ test('outbound system proxy receives a pinned public IP while the target receive
     assert.deepEqual(tunnels,['93.184.216.34:80','93.184.216.34:443']);
   } finally {await proxy.close();await Promise.all([media,upstream].map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));}
 });
+
+test('synthetic DNS fallback reaches the fixed public DoH address through the configured HTTP proxy', async () => {
+  const requested: string[] = [];
+  const upstream = createServer();
+  upstream.on('connect', (request, socket) => {
+    requested.push(request.url ?? '');
+    socket.end('HTTP/1.1 502 Fixture Response\r\n\r\n');
+  });
+  const upstreamPort = await listen(upstream);
+  const lookedUp: string[] = [];
+  const guarded = await startPublicProxy({
+    outbound: { host: '127.0.0.1', port: upstreamPort },
+    lookup: async host => {
+      lookedUp.push(host);
+      return [{ address: '198.18.0.12', family: 4 }];
+    },
+  });
+  try {
+    const endpoint = new URL(guarded.url);
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const call = request({ host: endpoint.hostname, port: endpoint.port, path: 'http://example.com/video',
+        headers: { 'Proxy-Authorization': `Basic ${Buffer.from(`${endpoint.username}:${endpoint.password}`).toString('base64')}` } },
+      response => { response.resume(); resolve(response.statusCode); });
+      call.on('error', reject);
+      call.setTimeout(3000, () => call.destroy(new Error('DoH fixture timeout')));
+      call.end();
+    });
+    assert.equal(status, 502);
+    assert.deepEqual(lookedUp, ['example.com']);
+    assert.deepEqual(requested, ['1.1.1.1:443']);
+  } finally {
+    await guarded.close();
+    await new Promise<void>(resolve => upstream.close(() => resolve()));
+  }
+});

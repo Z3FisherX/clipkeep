@@ -9,6 +9,7 @@ import { protectedOutputPath } from '../electron/files/output-identity';
 import { relinkTask } from '../electron/files/relink';
 import { requireTools } from '../electron/tools';
 import { ToolSetup } from '../electron/maintenance/tools';
+import { parserAsset, parserFilename } from '../electron/maintenance/platform';
 import { isReorderable } from '../shared/tasks';
 import { AppError } from '../electron/errors';
 
@@ -47,7 +48,7 @@ test('R02 waiting positions remain consistent with completed, failed and cancell
 
 async function setupParser(kind: 'bundled' | 'selected' | 'managed') {
   const root = await mkdtemp(join(tmpdir(), 'clipkeep-first-upgrade-')), app = join(root, 'app');
-  const source = kind === 'managed' ? join(app, 'tools/current/yt-dlp') : join(root, kind, 'yt-dlp');
+  const source = kind === 'managed' ? join(app, 'tools/current', parserFilename()) : join(root, kind, parserFilename());
   await mkdir(join(source, '..'), { recursive: true }); await writeFile(source, '2026.08.19', { mode: 0o755 });
   const setup = new ToolSetup(app, async binary => readFile(binary, 'utf8'), async () => source);
   await setup.load(); if (kind === 'selected') await setup.select('yt-dlp', source);
@@ -55,7 +56,7 @@ async function setupParser(kind: 'bundled' | 'selected' | 'managed') {
 }
 function candidate(setup: ToolSetup, bytes: Buffer, sha256 = createHash('sha256').update(bytes).digest('hex')) {
   setup.candidate = { version: '2026.10.26', url: 'https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.26', notes: 'fixture',
-    assetUrl: 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp_macos', sha256 };
+    assetUrl: `https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/${parserAsset()}`, sha256 };
 }
 for (const kind of ['bundled', 'selected', 'managed'] as const) {
   test(`R05 first ${kind} upgrade preserves an executable rollback copy`, async t => {

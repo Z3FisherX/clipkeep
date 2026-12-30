@@ -16,7 +16,7 @@ async function addWechat(queue: QueueService, url: string, taskId?: string) {
 test('同一元宝授权支持多个视频号任务，重复链接保持去重和持久化隔离', async () => {
   const f = await fixture();
   const queue = f.create({ resolveAccess: async source => ({ runner: createWechatRunner(f.runner, source, wechatTransport, () => true) }) });
-  await queue.initialize();
+  await queue.initialize(); await queue.preferences({ concurrency: 1 });
   await assert.rejects(queue.inspect(WECHAT_URL, false), { code: 'SESSION_REQUIRED' });
   const a = await addWechat(queue, WECHAT_URL), b = await addWechat(queue, WECHAT_URL + '2');
   await assert.rejects(addWechat(queue, WECHAT_URL + '?share=other'), { code: 'DUPLICATE' });

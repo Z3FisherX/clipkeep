@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSettingsRead } from './useSettingsRead';
+import { SettingRow, SettingSwitch } from './PreferenceControls';
 
-export function QuickShortcutSetting({ active }: { active: boolean }) {
+export function QuickShortcutSetting({ active, shortcut }: { active: boolean; shortcut: string }) {
   const status = useSettingsRead(() => window.desktop.getQuickShortcut(), active);
   const [pending, setPending] = useState<boolean>();
   const [error, setError] = useState('');
@@ -14,10 +15,12 @@ export function QuickShortcutSetting({ active }: { active: boolean }) {
     } catch { setError('无法保存快捷键设置，请稍后重试'); }
     finally { setPending(undefined); }
   };
-  return <section className="settings-section"><h3>快速下载</h3>
-    <label><input type="checkbox" checked={pending ?? !!status.value} disabled={pending !== undefined || status.loading}
-      onChange={event => void change(event.target.checked)} />启用全局快捷键 Command + Shift + D</label>
-    <p>拾片运行时，在其他应用复制链接后按快捷键即可下载。仅在主动触发时读取剪贴板。</p>
-    {(error || status.error) && <p role="alert">{error || status.error}</p>}
-  </section>;
+  const title = '启用全局快捷键 ' + shortcut;
+  return <>
+    <SettingRow title={title} note="在其他应用复制链接后，按快捷键下载。只在主动触发时读取剪贴板。">
+      <SettingSwitch label={title} checked={pending ?? !!status.value} disabled={pending !== undefined || status.loading}
+        change={value => void change(value)} />
+    </SettingRow>
+    {(error || status.error) && <p className="settings-alert" role="alert">{error || status.error}</p>}
+  </>;
 }

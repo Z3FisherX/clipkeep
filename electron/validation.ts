@@ -13,7 +13,8 @@ export function safeStem(title: string): string {
   const cleaned = Array.from(title).map(char => char.codePointAt(0)! < 32 || char === '\u007f' || /[/\\:*?"<>|]/.test(char) ? '_' : char).join('');
   let stem = '';
   for (const char of cleaned) { if (Buffer.byteLength(stem + char) > 160) break; stem += char; }
-  return stem.replace(/^\.+|[. ]+$/g, '') || '视频';
+  stem = stem.replace(/^\.+|[. ]+$/g, '') || '视频';
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? '_' + stem.slice(1) : stem;
 }
 export function friendlyError(error: unknown) {
   if (error instanceof AppError) return { code: error.code, message: error.message, ...(error.taskId ? { taskId: error.taskId } : {}) };

@@ -1,13 +1,15 @@
+import { testTools } from './test-tools';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { run, type Runner } from '../electron/process';
 import { executeJob } from '../electron/pipeline';
 import { sanitizeMetadata } from '../electron/validation';
-import type { Job, Tools } from '../shared/contracts';
+import type { Job } from '../shared/contracts';
+await mkdir('evidence', { recursive: true });
 const root = await mkdtemp(resolve('evidence/runtime-real-tools-100%-'));
-const tools: Tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const tools = testTools();
 await run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i',
   'testsrc2=size=640x360:rate=24:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'video.mp4')]);
 await run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i',

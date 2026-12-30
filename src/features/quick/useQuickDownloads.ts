@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { platformFromInput } from '../../../shared/platforms';
 import type { Controller } from '../../useDownloader';
 import { processQuickItem, quickItems, stopped, type QuickItem } from './quickModel';
 
@@ -11,6 +12,9 @@ export function useQuickDownloads(c: Controller, available: boolean) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(0);
+  const [upcoming, setUpcoming] = useState<QuickItem[]>([]);
+  const skipped = useRef(new Set<string>());
+  const skip = (id: string) => { skipped.current.add(id); setUpcoming(items => items.filter(item => item.id !== id)); };
   const pending = useRef<Promise<QuickItem[]>[]>([]);
   const [progress, setProgress] = useState<Progress>(EMPTY);
   const control = useRef({ running: false, stop: false, reading: false });
@@ -23,7 +27,9 @@ export function useQuickDownloads(c: Controller, available: boolean) {
     if (status.stop) return stopped(item);
     try {
       status.reading = true;
-      return await processQuickItem(window.desktop, item, () => status.stop, duplicate);
+      const authorized = latest.current.state.access?.some(session => session.platform === platformFromInput(item.url)
+        && session.ready && session.platformAuthorized);
+      return await processQuickItem(window.desktop, authorized && !item.info ? { ...item, useSession: true } : item, () => status.stop, duplicate);
     } catch {
       return { ...item, state: 'failed', problem: 'failed', error: CONNECTION } satisfies QuickItem;
     } finally { status.reading = false; }
@@ -36,6 +42,8 @@ export function useQuickDownloads(c: Controller, available: boolean) {
     try {
       if (items.length > 1) grouped = (await window.desktop.quickGroup({ action: 'begin', requestIds })).ok;
       for (const [index, item] of items.entries()) {
+        setUpcoming(items.slice(index + 1).filter(entry => !skipped.current.has(entry.id)));
+        if (skipped.current.has(item.id)) continue;
         const result = await process(item, duplicate);
         if (result.state === 'added') {
           remove(item.id);
@@ -48,6 +56,7 @@ export function useQuickDownloads(c: Controller, available: boolean) {
         setProgress({ batchId: item.batchId, total: items.length, read: index + 1, added });
       }
     } finally {
+      setUpcoming([]); skipped.current.clear();
       if (grouped) await window.desktop.quickGroup({ action: 'end', requestIds, duplicateCount, pendingCount: items.length - added - duplicateCount });
     }
   };
@@ -113,7 +122,7 @@ export function useQuickDownloads(c: Controller, available: boolean) {
   const confirmDuplicate = (item: QuickItem) => start([item], true);
   const retryInCurrentDirectory = (item: QuickItem) => start([{ ...item, settings: { ...item.settings, directory: c.state.saveDirectory } }]);
   const retry = (item: QuickItem, selected?: number) => start([{ ...item, selected: selected ?? item.selected }]);
-  return { start, confirmDuplicate, retryInCurrentDirectory, busy, waiting, progress, issues, message, stop, remove, retry, confirmOriginal,
+  return { start, upcoming, skip, confirmDuplicate, retryInCurrentDirectory, busy, waiting, progress, issues, message, stop, remove, retry, confirmOriginal,
     dismiss: () => { setMessage(''); setProgress(EMPTY); } };
 }
 export type QuickDownloads = ReturnType<typeof useQuickDownloads>;

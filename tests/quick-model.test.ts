@@ -5,7 +5,7 @@ import type { EnqueueInput, Preferences } from '../shared/tasks';
 import type { QueueService } from '../electron/queue/service';
 import { enqueueSchema } from '../electron/queue/validation';
 import { friendlyError, inspectSchema } from '../electron/validation';
-import { originalItems, processQuickItem, quickItems, selectQuickOutput } from '../src/features/quick/quickModel';
+import { originalItems, playlistClipError, processQuickItem, quickItems, selectedItems, selectQuickOutput } from '../src/features/quick/quickModel';
 import { completed, fixture, url } from './fixtures/queue';
 
 const SETTINGS: Preferences = { mode: 'video', quality: '1080', directory: '/test/downloads' };
@@ -181,4 +181,60 @@ test('a public video does not inherit a different video’s authorization', asyn
   await processQuickItem(api, items[1], ACTIVE);
   assert.deepEqual(reads.map(read => read.useSession), [true, false]);
   await completed(queue);
+});
+
+test('playlist drafts wait for a selection and never enqueue unselected entries', async () => {
+  const [item] = quickItems('https://www.youtube.com/playlist?list=PLclipkeepDemo01', SETTINGS);
+  const result = await processQuickItem({
+    inspect: async () => assert.fail('no individual inspection before selection'),
+    enqueue: async () => assert.fail('no automatic playlist download'),
+    inspectPlaylist: async () => ({ ok: true, value: [
+      { title: 'first', index: 1, url: url() }, { title: 'second', index: 2, url: url('bcdefghijkl') },
+    ] }),
+  }, item, () => false);
+  assert.equal(result.problem, 'choose');
+  assert.deepEqual(selectedItems(result, [2]).map(entry => entry.url), [url('bcdefghijkl')]);
+  assert.deepEqual(selectedItems(result, []), []);
+});
+
+test('opening Bilibili parts from a preview preserves the requested options and checks each part before enqueue', async () => {
+  const { queue } = await fixture();
+  await queue.action({ action: 'pause' });
+  const { api, reads, writes, settings } = bridge(queue);
+  const bili = 'https://www.bilibili.com/video/BV1M34y1j7Aa';
+  const [item] = quickItems(bili + '?p=1', { ...settings, subtitles: 'embed', mode: 'both', encoding: 'compatible', audioFormat: 'm4a' });
+  const clip = { start: 1, end: 2 };
+  const parts = {
+    ...item, clip, requestedQuality: { id: '136', height: 720, label: '720p', hasAudio: false },
+    entries: [
+      { index: 1, title: 'first', url: bili + '?p=1', duration: 3 },
+      { index: 2, title: 'second', url: bili + '?p=2', duration: 1 },
+      { index: 3, title: 'third', url: bili + '?p=3' },
+    ],
+  };
+  assert.match(playlistClipError(parts, [2]) ?? '', /第 2 P/);
+  assert.deepEqual(selectedItems(parts, [1]), []);
+  assert.deepEqual(selectedItems(parts, [2], true), []);
+  assert.equal(selectedItems(parts, [2], false)[0].clip, undefined);
+  assert.equal(selectedItems({ ...parts, settings: { ...parts.settings, encoding: 'original' } }, [1], true).length, 0);
+  const [first, third] = selectedItems(parts, [1, 3], true);
+  const result = await processQuickItem(api, first, ACTIVE);
+  assert.equal(result.state, 'added');
+  assert.equal(reads[0].url, parts.entries[0].url);
+  assert.deepEqual(writes.map(({ mode, qualityId, clip, subtitles, encoding, audioFormat }) =>
+    ({ mode, qualityId, clip, subtitles, encoding, audioFormat })),
+    [{ mode: 'both', qualityId: '136', clip, subtitles: 'embed', encoding: 'compatible', audioFormat: 'm4a' }]);
+
+  for (const duration of [1, undefined]) {
+    const rejected = await processQuickItem({
+      inspect: async () => ({ ok: true, value: { ...result.info!, duration } }),
+      enqueue: async () => assert.fail('an unverified clip must not enter the queue'),
+    }, third, ACTIVE);
+    assert.equal(rejected.problem, 'format');
+    assert.match(rejected.error ?? '', /时长/);
+  }
+  const info = result.info!;
+  const remapped = { ...info, qualities: info.qualities.map(option => option.id === '136' ? { ...option, id: 'new-720' } : option) };
+  assert.equal(selectQuickOutput(third, remapped).qualityId, 'new-720');
+  assert.equal(selectQuickOutput(third, { ...info, qualities: info.qualities.filter(option => option.id !== '136') }).problem, 'format');
 });

@@ -9,5 +9,3 @@ export function batchReady(item: BatchItem) {
   const q = item.info.qualities.find(value => value.id === item.qualityId);
   return item.mode === 'audio' || !!q && (!!q.height || !!item.original);
 }
-
-export function canRemoveBatchItem(item: BatchItem) { return ['waiting', 'ready', 'failed', 'skipped'].includes(item.state); }

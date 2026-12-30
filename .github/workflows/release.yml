@@ -8,9 +8,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    name: Verify and package Apple Silicon app
-    runs-on: macos-15
-    timeout-minutes: 30
+    name: Verify and package (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: darwin-arm64
+            suffix: mac-arm64
+          - runner: windows-latest
+            target: win32-x64
+            suffix: win-x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,22 +29,30 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: test "$(uname -m)" = arm64
+      - name: Verify runner architecture
+        env:
+          CLIPKEEP_CI_TARGET: ${{ matrix.target }}
+        run: node -e "require('node:assert/strict').equal(process.platform + '-' + process.arch, process.env.CLIPKEEP_CI_TARGET)"
       - run: npm ci
-      - run: brew list ffmpeg node@24 || brew install ffmpeg node@24
       - run: npm run tools:prepare
       - run: npm run check
-      - run: npm run test:ui && npm run test:queue-ui && npm run test:batch-ui && npm run test:layout
-      - run: npm run test:wechat-media && npm run test:wechat-ui
+      - run: npm run test:ui
+      - run: npm run test:queue-ui
+      - run: npm run test:flow-ui
+      - run: npm run test:quick-ui
+      - run: npm run test:batch-ui
+      - run: npm run test:layout
+      - run: npm run test:wechat-media
+      - run: npm run test:wechat-ui
       - run: node scripts/package.mjs
       - name: Verify packaged app
-        run: node scripts/packaged-smoke.mjs 'release/拾片-darwin-arm64/拾片.app/Contents/MacOS/拾片' evidence/packaged-release
+        run: node scripts/packaged-smoke.mjs
       - run: npm run release:archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: clipkeep-mac-arm64
+          name: clipkeep-${{ matrix.suffix }}
           path: |
-            release/Clipkeep-*-mac-arm64.zip
+            release/Clipkeep-*-${{ matrix.suffix }}.zip
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

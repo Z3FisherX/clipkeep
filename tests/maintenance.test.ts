@@ -1,14 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, mkdir, writeFile, access } from 'node:fs/promises';
+import { mkdtemp, readFile, mkdir, writeFile, access, rm, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { crc32 } from 'node:zlib';
 import { ToolSetup } from '../electron/maintenance/tools';
 import { readRelease } from '../electron/maintenance/releases';
 import { verifyTool } from '../electron/tools';
 import { ProbeOutput } from '../electron/downloads/probe-output';
 import { ProcessOutput } from '../electron/process/output';
+import { parserAsset, parserFilename } from '../electron/maintenance/platform';
+import { extractArchive, validateArchive } from '../electron/maintenance/archive';
+import { checkWindowsApplication } from '../electron/maintenance/application';
+import { readPublicHttps } from '../electron/network/public-https';
+import { startPublicProxy } from '../electron/network/public-proxy';
 
 test('parser upgrades verify checksums and versions before switching, and retain a working rollback', async t => {
   const root = await mkdtemp(join(tmpdir(), 'clipkeep-maintenance-'));
@@ -16,10 +22,10 @@ test('parser upgrades verify checksums and versions before switching, and retain
   t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
   const setup = new ToolSetup(root, async () => '2026.10.21');
   await mkdir(join(root, 'tools/current'), { recursive: true });
-  await writeFile(join(root, 'tools/current/yt-dlp'), 'previous binary', { mode: 0o755 });
-  setup.candidate = { version: '2026.10.21', url: 'https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.21', assetUrl: 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.21/yt-dlp_macos', sha256: '0'.repeat(64), notes: 'notes' };
+  await writeFile(join(root, 'tools/current', parserFilename()), 'previous binary', { mode: 0o755 });
+  setup.candidate = { version: '2026.10.21', url: 'https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.21', assetUrl: `https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.21/${parserAsset()}`, sha256: '0'.repeat(64), notes: 'notes' };
   await assert.rejects(setup.upgrade(), { code: 'UPDATE_CHECKSUM' });
-  assert.equal(await readFile(join(root, 'tools/current/yt-dlp'), 'utf8'), 'previous binary');
+  assert.equal(await readFile(join(root, 'tools/current', parserFilename()), 'utf8'), 'previous binary');
   setup.candidate.sha256 = createHash('sha256').update(bytes).digest('hex');
   await setup.upgrade(); assert.equal(await setup.rollbackAvailable(), true);
   assert.deepEqual(await readFile((await setup.managed())!), bytes);
@@ -29,9 +35,9 @@ test('parser upgrades verify checksums and versions before switching, and retain
 test('official release checks bind parser asset, version and checksum to the same source', async t => {
   const hash = 'a'.repeat(64), prefix = 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.21/';
   let bad = false;
-  t.mock.method(globalThis, 'fetch', async (input: string) => input.endsWith('SHA2-256SUMS') ? new Response(`${hash}  yt-dlp_macos\n`)
+  t.mock.method(globalThis, 'fetch', async (input: string) => input.endsWith('SHA2-256SUMS') ? new Response(`${hash}  ${parserAsset()}\n`)
     : Response.json({ tag_name: '2026.10.21', html_url: 'https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.21', body: 'official notes',
-      assets: [{ name: 'yt-dlp_macos', browser_download_url: bad ? 'https://example.com/untrusted' : prefix + 'yt-dlp_macos', digest: `sha256:${hash}` }] }));
+      assets: [{ name: parserAsset(), browser_download_url: bad ? 'https://example.com/untrusted' : prefix + parserAsset(), digest: `sha256:${hash}` }] }));
   const release = await readRelease('parser'); assert.equal(release.sha256, hash); assert.equal(release.notes, 'official notes');
   bad = true; await assert.rejects(readRelease('parser'), { code: 'UPDATE_SOURCE' });
 });
@@ -66,20 +72,130 @@ test('fresh user environments load an empty tool selection and retain individual
   await restarted.load(); assert.deepEqual(restarted.paths, { node: '/chosen/node' });
 });
 
-test('application ZIP preflight accepts internal framework links and rejects external symlink traversal', async () => {
-  const { validateArchive } = await import('../electron/maintenance/archive');
-  const { symlink } = await import('node:fs/promises');
-  const { execFileSync } = await import('node:child_process');
+function zipFixture(entries: { name: string; value: string; mode?: number }[]) {
+  const contents: Buffer[] = [], directory: Buffer[] = [];
+  let offset = 0, directorySize = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name), value = Buffer.from(entry.value);
+    const local = Buffer.alloc(30), central = Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt32LE(crc32(value), 14);
+    local.writeUInt32LE(value.length, 18);
+    local.writeUInt32LE(value.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(0x314, 4);
+    local.copy(central, 6, 4, 28);
+    central.writeUInt32LE(((entry.mode ?? 0o100644) << 16) >>> 0, 38);
+    central.writeUInt32LE(offset, 42);
+    contents.push(local, name, value);
+    directory.push(central, name);
+    offset += local.length + name.length + value.length;
+    directorySize += central.length + name.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directorySize, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...contents, ...directory, end]);
+}
+
+test('application ZIP preflight accepts internal framework links and rejects external symlink traversal', async t => {
   const root = await mkdtemp(join(tmpdir(), 'clipkeep-zip-'));
-  await writeFile(join(root, 'payload'), 'fixture'); await symlink('payload', join(root, 'internal'));
-  execFileSync('/usr/bin/zip', ['-y', 'safe.zip', 'payload', 'internal'], { cwd: root, stdio: 'pipe' });
-  validateArchive(await readFile(join(root, 'safe.zip')));
-  await symlink('/tmp/external', join(root, 'external'));
-  execFileSync('/usr/bin/zip', ['-y', 'unsafe.zip', 'payload', 'external'], { cwd: root, stdio: 'pipe' });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const safe = zipFixture([
+    { name: 'Framework/Versions/A/payload', value: 'fixture', mode: 0o100755 },
+    { name: 'Framework/payload', value: 'Versions/Current/payload', mode: 0o120777 },
+    { name: 'Framework/Versions/Current', value: 'A', mode: 0o120777 },
+  ]);
+  validateArchive(safe, true);
+  assert.throws(() => validateArchive(safe, false), { code: 'UPDATE_ARCHIVE' });
+  if (process.platform !== 'win32') {
+    await extractArchive(safe, join(root, 'linked'), true);
+    const payload = join(root, 'linked/Framework/payload');
+    assert.equal(await readlink(payload), 'Versions/Current/payload');
+    assert.equal(await readFile(payload, 'utf8'), 'fixture');
+  }
   assert.throws(() => validateArchive(Buffer.from('invalid archive')), { code: 'UPDATE_ARCHIVE' });
-  assert.throws(() => validateArchive(Buffer.from(new Uint8Array(100))), { code: 'UPDATE_ARCHIVE' });
-  const unsafe = await readFile(join(root, 'unsafe.zip'));
-  assert.throws(() => validateArchive(unsafe), { code: 'UPDATE_ARCHIVE' });
+  assert.throws(() => validateArchive(Buffer.alloc(100)), { code: 'UPDATE_ARCHIVE' });
+  for (const target of ['/tmp/external', '../external', 'C:/Windows/system32', 'payload']) {
+    const unsafe = zipFixture([{ name: 'payload', value: target, mode: 0o120777 }]);
+    assert.throws(() => validateArchive(unsafe, true), { code: 'UPDATE_ARCHIVE' });
+  }
+});
+
+test('ZIP extraction rejects damaged data and Windows paths outside the normal file namespace', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'clipkeep-zip-files-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const item = { name: '拾片-win32-x64/拾片.exe', value: 'fixture' };
+  const bytes = zipFixture([item]);
+  await extractArchive(bytes, join(root, 'safe'), false);
+  assert.equal(await readFile(join(root, 'safe', item.name), 'utf8'), item.value);
+  for (const name of ['../escape', 'C:/escape', 'folder\\escape', 'file.exe:hidden', 'CON.txt', 'LPT¹.doc', 'folder. /file']) {
+    assert.throws(() => validateArchive(zipFixture([{ ...item, name }]), false), { code: 'UPDATE_ARCHIVE' });
+  }
+  for (const name of ['DATA', 'data/child', 'folder/../file']) {
+    assert.throws(() => validateArchive(zipFixture([{ name: 'data', value: 'one' }, { name, value: 'two' }]), false), { code: 'UPDATE_ARCHIVE' });
+  }
+  const digestCorrupt = Buffer.from(bytes);
+  digestCorrupt[30 + Buffer.byteLength(item.name)] = 0;
+  await assert.rejects(extractArchive(digestCorrupt, join(root, 'corrupt'), false), { code: 'UPDATE_ARCHIVE' });
+  const headerMismatch = Buffer.from(bytes);
+  headerMismatch[30] = 0x2e;
+  assert.throws(() => validateArchive(headerMismatch, false), { code: 'UPDATE_ARCHIVE' });
+  await assert.rejects(access(join(root, 'corrupt', item.name)));
+});
+
+test('Windows parser selection verifies and preserves executable suffix through rollback', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'clipkeep-win-parser-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const original = join(root, 'yt-dlp.exe'), latest = Buffer.from('2026.12.12');
+  await writeFile(original, '2026.10.21');
+  const setup = new ToolSetup(root, async binary => {
+    assert.match(binary, /\.exe$/);
+    return readFile(binary, 'utf8');
+  }, async () => original, { platform: 'win32' });
+  t.mock.method(globalThis, 'fetch', async () => new Response(latest));
+  setup.candidate = { version: '2026.12.12', notes: '', url: 'https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12',
+    assetUrl: 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe', sha256: createHash('sha256').update(latest).digest('hex') };
+  await setup.upgrade();
+  assert.deepEqual(await readFile((await setup.managed())!), latest);
+  await setup.rollback();
+  assert.equal(await readFile((await setup.managed())!, 'utf8'), '2026.10.21');
+});
+
+test('Windows application update verifies architecture, signature and executable metadata', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'clipkeep-win-app-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "拾片's.exe"), file = Buffer.alloc(90);
+  file.writeUInt16LE(0x5a4d, 0);
+  file.writeUInt32LE(64, 60);
+  file.writeUInt32LE(0x4550, 64);
+  file.writeUInt16LE(0x8664, 68);
+  file.writeUInt16LE(2, 86);
+  file.writeUInt16LE(0x20b, 88);
+  await writeFile(path, file);
+  await checkWindowsApplication(path, '1.0.0', async (binary, args) => {
+    assert.match(binary, /WindowsPowerShell.*powershell\.exe$/i);
+    const script = Buffer.from(args.at(-1)!, 'base64').toString('utf16le');
+    assert.ok(script.includes(Buffer.from(path).toString('base64')));
+    assert.match(script, /Get-AuthenticodeSignature -LiteralPath/);
+    return 'Valid\r\n拾片\r\n1.0.0\r\n';
+  }, 'C:\\Windows');
+  await assert.rejects(checkWindowsApplication(path, '1.0.0', async () => 'NotSigned\n拾片\n1.0.0', 'C:\\Windows'), { code: 'UPDATE_SIGNATURE' });
+  await assert.rejects(checkWindowsApplication(path, '1.0.0', async () => 'Valid\n拾片\n2.0.0', 'C:\\Windows'), { code: 'UPDATE_IDENTITY' });
+  file.writeUInt16LE(0xaa64, 68);
+  await writeFile(path, file);
+  await assert.rejects(checkWindowsApplication(path, '1.0.0', async () => assert.fail(), 'C:\\Windows'), { code: 'UPDATE_IDENTITY' });
+});
+
+test('restricted HTTPS refuses private origins through the validating proxy', async () => {
+  await assert.rejects(readPublicHttps('https://127.0.0.1/', () => startPublicProxy(), { limit: 128 }), { code: 'PUBLIC_ADDRESS' });
+  await assert.rejects(readPublicHttps('https://example.com/', () => startPublicProxy(), { limit: 128, allowUrl: () => false }), { code: 'PUBLIC_ADDRESS' });
 });
 
 test('checksum cancellation follows the task cancellation contract while preserving its source', async () => {

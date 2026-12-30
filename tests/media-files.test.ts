@@ -13,7 +13,7 @@ test('local recovery validates the source file before invoking media tools', asy
   const source = join(task.directory, '.work/source.mp4');
   const outside = join(root, 'outside.mp4');
   await writeFile(outside, 'outside'.repeat(100));
-  await rename(source, source + '.original'); await symlink(outside, source);
+  await rename(source, source + '.original'); await symlink(outside, source, 'file');
   const reads: string[] = [];
   const restarted = create({ runner: async (binary, args, options) => {
     reads.push(args.at(-1)!); return runner(binary, args, options);
@@ -30,10 +30,25 @@ test('the pipeline validates the selected working generation before writing file
   const task = await add(queue);
   task.directory = join(root, 'task'); task.workName = '.work-2';
   const outside = join(root, 'outside');
-  await mkdir(task.directory); await mkdir(outside); await symlink(outside, join(task.directory, task.workName));
+  await mkdir(task.directory); await mkdir(outside);
+  await symlink(outside, join(task.directory, task.workName), process.platform === 'win32' ? 'junction' : 'dir');
   let calls = 0;
   const tools = { ytdlp: '/mock/yt-dlp', ffmpeg: '/mock/ffmpeg', ffprobe: '/mock/ffprobe', node: process.execPath };
   await assert.rejects(executeJob(task, tools, async (...args) => { calls++; return runner(...args); },
     new AbortController().signal, false, patch => Object.assign(task, patch)), { code: 'DIRECTORY' });
   assert.equal(calls, 0);
+});
+
+test('a linked partial file blocks resume before starting the downloader', async () => {
+  const { queue, root } = await fixture();
+  const task = await add(queue);
+  task.directory = join(root, 'partial-task');
+  const work = join(task.directory, '.work');
+  await mkdir(work, { recursive: true });
+  const outside = join(root, 'outside-part');
+  await writeFile(outside, 'unchanged');
+  await symlink(outside, join(work, 'download.mp4.part'), 'file');
+  const tools = { ytdlp: '/mock/yt-dlp', ffmpeg: '/mock/ffmpeg', ffprobe: '/mock/ffprobe', node: process.execPath };
+  await assert.rejects(executeJob(task, tools, async () => assert.fail('unexpected tool invocation'),
+    new AbortController().signal, false, patch => Object.assign(task, patch)), { code: 'FILE' });
 });

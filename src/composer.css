@@ -1,0 +1,145 @@
+.composer {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.composer-row:focus-within { border-color: var(--accent); }
+.composer-link {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  padding-inline: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.composer-row textarea {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  line-height: 1.45;
+  color: var(--text);
+  background: transparent;
+  resize: none;
+  overflow: auto;
+}
+.composer-row textarea:focus-visible { outline: none; box-shadow: none; }
+.composer-row button { flex: none; }
+.composer-defaults, .composer-inline-actions, .preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.composer-defaults { color: var(--muted); font-size: 12px; column-gap: 12px; }
+.composer-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.composer-default select, .composer-defaults button { min-height: 30px; font-size: inherit; }
+.mode-segments {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--control);
+  background: var(--side);
+}
+.mode-segments button { min-height: 26px; padding: 3px 10px; border: 0; }
+.mode-segments button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px #0001; }
+.composer-directory { min-width: 0; max-width: min(100%, 220px); }
+.composer-directory span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-access {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.source-access > summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.source-access[open] > summary { margin-bottom: 6px; }
+.composer-privacy > label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-block: 5px;
+}
+.composer-privacy p { margin: 3px 0 6px; }
+.composer-privacy details > summary { width: fit-content; cursor: pointer; }
+.composer-reading { color: var(--muted); font-size: 12px; }
+.video-preview {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.preview-overview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+.preview-copy h2 {
+  margin: 1px 0 5px;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-copy p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.preview-dismiss { font-size: 18px; }
+.preview-fields {
+  display: grid;
+  grid-template-columns: minmax(128px, 1.4fr) repeat(3, minmax(85px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+.preview-fields label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.clip-field-caption { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.preview-fields label small { font-size: 11px; }
+.preview-fields input, .preview-fields select { width: 100%; min-width: 0; }
+.preview-fields .original-choice {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+}
+.original-choice input { width: auto; }
+.preview-actions { justify-content: flex-end; }
+.preview-actions small { margin-right: auto; color: var(--muted); }
+.read-recovery {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--warn);
+  border-radius: var(--control);
+  background: var(--warning-bg);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.read-recovery small { color: var(--muted); }
+.read-recovery .composer-inline-actions:empty { display: none; }
+@container (max-width: 550px) {
+  .preview-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

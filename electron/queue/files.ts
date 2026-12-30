@@ -1,11 +1,15 @@
 import { access, lstat, realpath, statfs, mkdtemp, mkdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { join, sep, resolve } from 'node:path';
+import { join, sep, resolve, relative, isAbsolute } from 'node:path';
 import type { TaskRecord } from '../../shared/tasks';
 import { AppError } from '../errors';
 import { estimateSpace, formatBytes } from '../../shared/files';
 import { safeStem } from '../validation';
 import { platformName } from '../../shared/platforms';
+export function inside(root: string, file: string) {
+  const child = relative(root, file);
+  return !!child && child !== '..' && !child.startsWith('..' + sep) && !isAbsolute(child);
+}
 export async function checkDirectory(directory: string) {
   try {
     const path = await realpath(directory);
@@ -24,15 +28,20 @@ export async function prepareDirectory(task: TaskRecord) {
     const organized = join(root, safeStem(name));
     await mkdir(organized, { recursive: true });
     const actual = await realpath(organized);
-    if (!actual.startsWith(root + sep) || (await lstat(organized)).isSymbolicLink()) throw new AppError('DIRECTORY', '分类目录归属需要检查');
+    if (!inside(root, actual) || (await lstat(organized)).isSymbolicLink()) throw new AppError('DIRECTORY', '分类目录归属需要检查');
     root = actual;
   }
   if (!task.directory) task.directory = await mkdtemp(join(root, '拾片-'));
-  await taskDirectory(task);
+  try { await taskDirectory(task); }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+      throw new AppError('DIRECTORY', '任务文件夹已移动或找不到，请重新选择保存位置');
+    throw error;
+  }
 }
 export async function taskDirectory(task: TaskRecord) {
   const directory = await realpath(task.directory), root = await realpath(task.settings.directory);
-  if (!directory.startsWith(root + sep) || (await lstat(task.directory)).isSymbolicLink())
+  if (!inside(root, directory) || (await lstat(task.directory)).isSymbolicLink())
     throw new AppError('DIRECTORY', '任务目录归属需要重新确认');
   for (const name of new Set(['.work', task.workName ?? '.work', `.work-${task.revision}`])) {
     const path = join(directory, name);
@@ -46,10 +55,10 @@ export async function outputPath(task: TaskRecord, index?: number) {
     const directory = await taskDirectory(task);
     if (index === undefined) return directory;
     const output = task.outputs[index];
-    if (!output || !resolve(output).startsWith(directory + sep) || (await lstat(output)).isSymbolicLink())
+    if (!output || !inside(directory, resolve(output)) || (await lstat(output)).isSymbolicLink())
       throw new AppError('FILE', '文件位置已变化，请打开任务文件夹检查。');
     const actual = await realpath(output);
-    if (!actual.startsWith(directory + sep) || !(await lstat(actual)).isFile()) throw new AppError('FILE', '文件位置已变化，请打开任务文件夹检查。');
+    if (!inside(directory, actual) || !(await lstat(actual)).isFile()) throw new AppError('FILE', '文件位置已变化，请打开任务文件夹检查。');
     return actual;
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && ['ENOENT', 'ENOTDIR'].includes(String(error.code)))

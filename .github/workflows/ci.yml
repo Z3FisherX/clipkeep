@@ -11,9 +11,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   checks:
-    name: Source and macOS checks
-    runs-on: macos-15
-    timeout-minutes: 25
+    name: Checks (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: darwin-arm64
+          - runner: windows-latest
+            target: win32-x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,12 +30,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Verify runner architecture
+        env:
+          CLIPKEEP_CI_TARGET: ${{ matrix.target }}
+        run: node -e "require('node:assert/strict').equal(process.platform + '-' + process.arch, process.env.CLIPKEEP_CI_TARGET)"
       - run: npm ci
-      - run: brew list ffmpeg node@24 || brew install ffmpeg node@24
       - run: npm run tools:prepare
       - run: npm run check
       - run: npm run test:ui
       - run: npm run test:queue-ui
+      - run: npm run test:flow-ui
+      - run: npm run test:quick-ui
       - run: npm run test:batch-ui
       - run: npm run test:wechat-media
       - run: npm run test:wechat-ui

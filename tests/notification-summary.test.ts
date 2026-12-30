@@ -99,3 +99,37 @@ test('turning notifications back on never replays a muted batch or muted single'
   assert.deepEqual(summary.update({ ...manual, preferences }), []);
   assert.deepEqual(summary.update(manual), []);
 });
+
+function parallel(tasks: TaskRecord[], activeIds: string[], legacyId = activeIds[0]): Snapshot {
+  const snapshot = state(tasks, legacyId);
+  return { ...snapshot, queue: { tasks, activeIds, activeId: legacyId, paused: activeIds.length === 0 } };
+}
+
+test('individual notices include completions outside the legacy job and wait for each worker to finish', () => {
+  const summary = new NotificationSummary();
+  const running = task('a', 'running');
+  const success = task('b');
+  const failure = task('c', 'failed');
+  assert.deepEqual(summary.update(parallel([running, success, failure], ['a', 'b', 'c'])), []);
+  assert.deepEqual(summary.update(parallel([running, success, failure], ['a'])), [
+    { title: '拾片 · 下载完成', body: 'b' },
+    { title: '拾片 · 任务需要处理', body: 'c' },
+  ]);
+  assert.deepEqual(summary.update(parallel([running, success, failure], ['a'])), []);
+  assert.deepEqual(summary.update(parallel([task('a'), success, failure], [], 'a')), [
+    { title: '拾片 · 下载完成', body: 'a' },
+  ]);
+});
+
+test('batch notifications wait for all active IDs and do not consume an unrelated completion', () => {
+  const summary = new NotificationSummary();
+  summary.update(parallel([], []), begin);
+  const jobs = [task('a', 'done'), task('b', 'failed'), task('manual', 'running')];
+  assert.deepEqual(summary.update(parallel(jobs, ['manual', 'a', 'b']), end), []);
+  assert.deepEqual(summary.update(parallel(jobs, ['manual', 'b'])), []);
+  assert.deepEqual(summary.update(parallel([task('a'), task('b', 'awaitingInput'), task('manual')], [])), [
+    { title: '拾片 · 本批处理结束', body: '成功 1 条，待处理 1 条' },
+    { title: '拾片 · 下载完成', body: 'manual' },
+  ]);
+  assert.deepEqual(summary.update(parallel([task('a'), task('b', 'awaitingInput'), task('manual')], [])), []);
+});
