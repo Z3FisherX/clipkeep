@@ -115,7 +115,15 @@ try {
   await page.getByRole('button', { name: '开始下载', exact: true }).click();
   await waitState(state => state.job?.phase === '下载媒体');
   const interrupted = (await snapshot()).job;
-  const exited = new Promise(resolve => app.process().once('exit', resolve)); app.process().kill('SIGKILL'); await exited;
+  const child = app.process();
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  if (process.platform === 'win32') {
+    // Stop the entire test instance so Chromium helpers cannot hold its profile open.
+    execFileSync(join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+  } else {
+    child.kill('SIGKILL');
+  }
+  await exited;
   await new Promise(resolve => setTimeout(resolve, 500)); await launch();
   assert.equal((await snapshot()).queue.tasks[0].status, 'interrupted');
   await page.getByRole('button', { name: '继续队列', exact: true }).click(); await idle();
