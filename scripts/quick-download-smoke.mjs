@@ -145,9 +145,11 @@ async function shortcuts() {
 async function login() {
   const count = (await snapshot()).queue.tasks.length;
   await button('授权元宝并继续', issues).click();
-  await waitForState(() => app.windows().some(w => w.url().startsWith('https://yuanbao.tencent.com')));
+  await waitForState(() => app.windows().some(w => w.url().startsWith('https://yuanbao.tencent.com'))
+    && app.windows().some(w => w.url() === 'app://clipkeep/access.html'));
   const remote = app.windows().find(w => w.url().startsWith('https://yuanbao.tencent.com'));
   const toolbar = app.windows().find(w => w.url() === 'app://clipkeep/access.html');
+  assert.ok(remote && toolbar);
   await button('模拟登录', remote).click();
   assert.equal((await snapshot()).queue.tasks.length, count);
   await button('使用此会话', toolbar).click();
