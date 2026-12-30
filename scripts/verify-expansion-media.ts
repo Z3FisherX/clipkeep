@@ -1,3 +1,4 @@
+import { testTool } from './test-tools';
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -30,7 +31,7 @@ for (const name of names) {
   const outputs = await outputsIn(join(root, name));
   const count = ['mp4-video', 'mp4-audio', 'silent-video'].includes(name) ? 1 : 2;
   if (outputs.length !== count) throw new Error(`Unexpected output count for ${name}`);
-  for (const file of outputs) await verifyMedia(file, 3, file.endsWith('.mp4'), '/opt/homebrew/bin/ffprobe', run,
+  for (const file of outputs) await verifyMedia(file, 3, file.endsWith('.mp4'), testTool('ffprobe'), run,
     new AbortController().signal, name === 'silent-video');
   outcomes.push({ name, outputs, evidence: 'media-final.log and current complete ffprobe verification of preserved output' });
 }

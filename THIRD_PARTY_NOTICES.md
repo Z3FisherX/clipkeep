@@ -9,15 +9,15 @@
 | Scheduler | [MIT](https://github.com/facebook/react/blob/main/LICENSE) | 随 React DOM 使用，原始许可随 App 附带 |
 | Vite 构建辅助代码 | [MIT 与第三方条款](https://github.com/vitejs/vite/blob/main/LICENSE) | 构建工具及注入的辅助代码声明随 App 附带 |
 | Zod | [MIT](https://github.com/colinhacks/zod/blob/main/LICENSE) | 主进程构建中使用，原始许可随 App 附带 |
-| yt-dlp | [Unlicense 与第三方条款](vendor/licenses/)；macOS 独立程序组合分发适用 GPLv3+ | 固定版本校验后原样随 App 附带；保留完整上游许可与版本来源 |
+| yt-dlp | [Unlicense 与第三方条款](vendor/licenses/)；独立程序组合分发适用 GPLv3+ | 固定版本校验后原样随 App 附带；保留完整上游许可与版本来源 |
 | 视频号协议适配 | [wx-downloader 许可](vendor/licenses/wx-downloader-LICENSE.txt)，MIT + Commons Clause | `electron/wechat/protocol.ts` 参考并适配上游元宝/视频号预览协议，随 App 携带原始许可 |
-| FFmpeg / ffprobe | [FFmpeg 许可说明](https://ffmpeg.org/legal.html) | 使用用户本机安装 |
-| Node.js | [Node.js 许可](https://github.com/nodejs/node/blob/main/LICENSE) | 使用用户本机安装 |
+| FFmpeg / ffprobe | [FFmpeg 许可说明](https://ffmpeg.org/legal.html) | 随包提供，版本见 [平台清单](vendor/tools.json) |
+| Node.js | [Node.js 许可](https://github.com/nodejs/node/blob/main/LICENSE) | 随包提供，版本见 [平台清单](vendor/tools.json) |
 | 拾片图标 | 本项目 AI 生成素材；生成说明见 [generation.md](assets/brand/generation.md) | 作为项目素材提供，品牌名称与标识授权范围见下文 |
 
 ## yt-dlp 版本与源码
 
-版本和哈希位于 [vendor/yt-dlp.json](vendor/yt-dlp.json)，原始声明位于 [vendor/licenses/](vendor/licenses/)。
+版本和哈希位于 [vendor/tools.json](vendor/tools.json)，原始声明位于 [vendor/licenses/](vendor/licenses/)。
 
 - [对应版本完整发布](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19)
 - [对应版本源码](https://github.com/yt-dlp/yt-dlp/tree/2026.08.19)

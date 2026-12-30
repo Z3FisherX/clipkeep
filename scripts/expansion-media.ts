@@ -1,3 +1,4 @@
+import { testTools } from './test-tools';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -6,9 +7,11 @@ import { executeJob } from '../electron/pipeline';
 import { run, type Runner } from '../electron/process';
 import { createNetworkRunner } from '../electron/network/runner';
 import { createExpansionFixture } from './expansion-fixtures';
-import type { Job, OutputMode, Tools } from '../shared/contracts';
+import type { Job, OutputMode } from '../shared/contracts';
+const report = resolve(process.env.CLIPKEEP_REPORT_DIRECTORY ?? 'evidence/platform-expansion-20261023');
+await mkdir(report, { recursive: true });
 const fixture = await createExpansionFixture();
-const tools: Tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const tools = testTools();
 const detected = Object.entries(tools).map(([name, path]) => ({ name: name === 'ytdlp' ? 'yt-dlp' : name, path, ready: true }));
 const guarded = createNetworkRunner(run, fixture.proxyFactory);
 const runner: Runner = async (binary, args, options) => {
@@ -69,7 +72,7 @@ async function cancelAndResume() {
   assert.ok((await readdir(join(directory, '.work'))).some(name => name.endsWith('.part')));
   fixture.setSlow(false); job.attempt++;
   await executeJob(job, tools, runner, new AbortController().signal, false, patch => Object.assign(job, patch), 'https://fixture.example.com/slow.mp4');
-  await writeFile('evidence/platform-expansion-20261023/resume-diagnostics.json', JSON.stringify({ root: fixture.root,
+  await writeFile(join(report, 'resume-diagnostics.json'), JSON.stringify({ root: fixture.root,
     partialAtCancel: written, requests: fixture.requests, ranges: fixture.ranges }, null, 2));
   assert.ok(fixture.ranges.some(range => range.startsWith('slow.mp4:') && Number(range.split(':')[1]) > 0));
   outcomes.push({ name: 'cancel-resume', outputs: job.outputs, source: 'slow.mp4' }); console.log('PASS cancel-resume');
@@ -89,7 +92,7 @@ try {
     const job = await waitDone(service); assert.equal(job.error?.code, 'PUBLIC_ADDRESS');
   } catch (error) { assert.ok(error instanceof Error && 'code' in error && error.code === 'PUBLIC_ADDRESS'); }
   console.log('PASS private-resource-blocked');
-  await writeFile(`${process.env.CLIPKEEP_REPORT_DIRECTORY ?? 'evidence/platform-expansion-20261023'}/${focused ? 'focused-media-results' : 'media-results'}.json`, JSON.stringify({ passed: true, date: new Date().toISOString(), root: fixture.root,
+  await writeFile(join(report, focused ? 'focused-media-results.json' : 'media-results.json'), JSON.stringify({ passed: true, date: new Date().toISOString(), root: fixture.root,
     outcomes, privateResourceBlocked: true, hits: fixture.hits, resumedRanges: fixture.ranges,
     scope: 'Real extraction and downloads via a guarded proxy, with a public DNS fixture mapped to a local HTTP server; platform network sampled separately.' }, null, 2));
 } finally { await fixture.close(); }

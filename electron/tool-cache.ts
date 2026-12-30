@@ -11,7 +11,12 @@ export class ToolCache {
   invalidate() { this.value = undefined; this.signature = undefined; this.expires = 0; }
   async get(force = false): Promise<ToolInfo[]> {
     if (this.pending) return this.pending;
-    if (!force && this.value && Date.now() < this.expires && await this.fingerprint(this.value) === this.signature) return this.value;
+    const cached = this.value;
+    if (!force && cached && Date.now() < this.expires) {
+      const signature = await this.fingerprint(cached);
+      if (this.pending) return this.pending;
+      if (this.value === cached && signature === this.signature) return cached;
+    }
     this.pending = this.refresh();
     try { return await this.pending; } finally { this.pending = undefined; }
   }

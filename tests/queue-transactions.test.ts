@@ -63,7 +63,7 @@ test('a failed command during completion preserves the active record until final
     if (state.job?.status === 'done' && secondId && !rejected)
       rejected = assert.rejects(queue.action({ action: 'remove', id: secondId }), { code: 'STORAGE' });
   } });
-  await queue.initialize();
+  await queue.initialize(); await queue.preferences({ concurrency: 1 });
   const first = await add(queue), second = await add(queue, url('bcdefghijkl'));
   secondId = second.id;
   const save = queue.model.store.save.bind(queue.model.store);

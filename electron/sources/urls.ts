@@ -6,7 +6,7 @@ import { isPublicHost } from '../network/public-address';
 import { tiktok, twitter, vimeo, weibo } from './social-urls';
 import { wechatSource } from '../wechat/urls';
 export interface VideoSource {
-  platform: PlatformId; url: string; publicUrl: string; id: string; part?: number; short: boolean;
+  platform: PlatformId; url: string; publicUrl: string; id: string; part?: number; explicitPart?: boolean; short: boolean;
 }
 const SHORT_HOSTS = ['b23.tv', 'v.douyin.com', 'xhslink.com', 'www.xhslink.com', 'vm.tiktok.com', 'vt.tiktok.com', 't.cn'];
 export function invalidLink(): AppError {
@@ -32,13 +32,23 @@ function youtube(url: URL): VideoSource {
   const canonical = `https://www.youtube.com/watch?v=${id}`;
   return { platform: 'youtube', id, url: canonical, publicUrl: canonical, short: false };
 }
+export function youtubePlaylist(url: URL) {
+  if (platformForHost(url.hostname)?.id !== 'youtube') return;
+  const isPlaylistPage = url.hostname !== 'youtu.be' && /^\/playlist\/?$/.test(url.pathname);
+  const isWatchPage = url.pathname === '/watch' || url.hostname === 'youtu.be';
+  if (!isPlaylistPage && !(isWatchPage && url.searchParams.has('list'))) return;
+  if (!isPlaylistPage) youtube(url);
+  const ids = url.searchParams.getAll('list');
+  if (ids.length !== 1 || !/^[\w-]{2,96}$/.test(ids[0])) throw invalidLink();
+  return { id: ids[0], url: `https://www.youtube.com/playlist?list=${ids[0]}` };
+}
 function bilibili(url: URL): VideoSource {
   const rawId = url.pathname.match(/^\/video\/([bB][vV][a-zA-Z0-9]{10}|[aA][vV]\d{1,20})\/?$/)?.[1];
   const id = rawId ? (rawId.slice(0, 2).toLowerCase() === 'av' ? 'av' : 'BV') + rawId.slice(2) : undefined;
   const page = url.searchParams.get('p') ?? '1';
   if (!id || !/^[1-9]\d{0,3}$/.test(page)) throw invalidLink();
   const canonical = `https://www.bilibili.com/video/${id}?p=${page}`;
-  return { platform: 'bilibili', id, part: Number(page), url: canonical, publicUrl: canonical, short: false };
+  return { platform: 'bilibili', id, part: Number(page), explicitPart: url.searchParams.has('p'), url: canonical, publicUrl: canonical, short: false };
 }
 function douyin(url: URL): VideoSource {
   const id = url.pathname.match(/^\/(?:share\/)?video\/(\d{10,25})\/?$/)?.[1] ?? url.searchParams.get('modal_id');

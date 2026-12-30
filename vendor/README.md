@@ -1,12 +1,9 @@
-# 下载工具来源
+# 平台工具
 
-执行 `npm run tools:prepare`，从官方 Release 获取固定版本的 macOS 通用可执行文件，并与仓库记录的 SHA256 核对。已有文件通过相同校验后复用。
+[tools.json](tools.json) 为打包和应用启动共用的固定清单。仅支持 darwin-arm64、win32-x64。运行 `npm run tools:prepare` 校验并准备本机工具，交叉构建通过 `node scripts/package.mjs --platform win32 --arch x64` 选择对应平台。二进制不提交到仓库。
 
-- 版本、下载地址与校验值：[yt-dlp.json](yt-dlp.json)。
-- 官方校验清单：[SHA2-256SUMS](https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/SHA2-256SUMS)。
-- 版本源码与构建入口：[2026.08.19](https://github.com/yt-dlp/yt-dlp/tree/2026.08.19)、[PyInstaller 构建脚本](https://github.com/yt-dlp/yt-dlp/blob/2026.08.19/bundle/pyinstaller.py)。
-- 原始许可：[licenses/](licenses/)。
+- [yt-dlp 2026.08.19](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19) 使用官方 [SHA2-256SUMS](https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/SHA2-256SUMS)。[旧版清单](yt-dlp.json) 保留供历史引用。
+- [Jellyfin FFmpeg 8.1.4-1](https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.4-1) 选用 portable macarm64 和 win64-clang GPL 构建。先核对发行资产摘要，再从归档读取指定文件，分别核对 SHA256，拒绝带 nonfree 配置的构建。
+- [Node.js 24.21.0](https://nodejs.org/dist/v24.21.0/SHASUMS256.txt) 使用 macOS arm64 官方压缩包的 bin/node 和 Windows x64 官方 node.exe。macOS 同时校验归档和可执行文件。
 
-准备后的 `vendor/yt-dlp` 保存在本地，打包时原样复制到 App 的 `Contents/Resources/yt-dlp`。源码仓库保存获取脚本和校验清单。
-
-yt-dlp 项目本身采用 Unlicense；macOS PyInstaller 可执行文件含有第三方组件，组合分发适用 GPLv3+ 等上游条款。详见 [第三方说明](../THIRD_PARTY_NOTICES.md)。FFmpeg、ffprobe 和 Node.js 使用用户本机安装。
+更新时从上游独立核对摘要，检查架构和动态库，更新 [许可与来源](licenses/)，并在两平台实际跑媒体与真包回归。正式分发前需提供对应源码和构建说明。随包组件启动前校验原始 SHA256，Developer ID 重签造成摘要变化时需通过应用与工具签名验证。用户自行选择的本机工具按版本检测。

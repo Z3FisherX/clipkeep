@@ -1,3 +1,4 @@
+import { isYtdlpBinary } from '../process/platform';
 import type { Runner } from '../process';
 import { AppError } from '../errors';
 import type { MediaCandidate } from './candidates';
@@ -17,7 +18,7 @@ export function capturedMetadata(media: CapturedSet) {
 export function createMediaRunner(runner: Runner, media: CapturedSet, active: () => boolean = () => true): Runner {
   const input = JSON.stringify(capturedMetadata(media));
   return async (binary, args, options) => {
-    if (!binary.endsWith('yt-dlp') || !args.includes('--')) return runner(binary, args, options);
+    if (!isYtdlpBinary(binary) || !args.includes('--')) return runner(binary, args, options);
     if (!active()) throw new AppError('SESSION_REQUIRED', '网页会话已结束，请重新授权。');
     if (options?.signal?.aborted) throw new AppError('CANCELLED', '已取消读取。');
     if (args.includes('--dump-single-json')) return input;

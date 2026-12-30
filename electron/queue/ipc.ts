@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { clipboard, shell } from 'electron';
 import { enqueueSchema, fileSchema, historySchema, preferenceInputSchema, taskActionSchema } from './validation';
 import type { QueueService } from './service';
 import { AppError } from '../errors';
@@ -24,6 +24,8 @@ export function registerQueueIpc(handle: Register, service: QueueService, testRo
     }
     const path = await service.taskPath(value.id, value.output);
     if (!testRoot) {
+      if (value.operation === 'copy') return clipboard.writeText(path);
+      if (value.operation === 'reveal') return shell.showItemInFolder(path);
       const error = await shell.openPath(path);
       if (error) throw new AppError('FILE', '文件位置已变化，请打开任务目录检查');
     }

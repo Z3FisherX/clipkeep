@@ -1,6 +1,7 @@
+import { testTool } from './test-tools';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createConnection } from 'node:net';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { run } from '../electron/process';
 import { startPublicProxy } from '../electron/network/public-proxy';
@@ -36,8 +37,10 @@ async function serve(state: FixtureState, message: IncomingMessage, response: Se
   response.once('close', () => clearInterval(timer));
 }
 export async function createExpansionFixture(): Promise<ExpansionFixture> {
+  await mkdir('evidence', { recursive: true });
   const root = await mkdtemp(resolve('evidence/runtime-expansion-media-'));
-  const ffmpeg = (args: string[]) => run('/opt/homebrew/bin/ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', ...args]);
+  const binary = testTool('ffmpeg');
+  const ffmpeg = (args: string[]) => run(binary, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', ...args]);
   await ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=3', '-f', 'lavfi', '-i',
     'sine=frequency=440:sample_rate=48000:duration=3', '-c:v', 'libx264', '-g', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'muxed.mp4')]);
   await ffmpeg(['-i', join(root, 'muxed.mp4'), '-an', '-c:v', 'copy', join(root, 'silent.mp4')]);

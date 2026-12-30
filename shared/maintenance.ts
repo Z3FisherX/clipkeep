@@ -6,7 +6,7 @@ export interface MaintenanceReport {
   application?: ReleaseInfo; parser?: ReleaseInfo; parserManaged: boolean; rollbackAvailable: boolean; message?: string;
 }
 export const TOOL_HELP: Record<HelpTopic, string> = {
-  'yt-dlp': 'https://github.com/yt-dlp/yt-dlp/releases', ffmpeg: 'https://ffmpeg.org/download.html#build-mac',
-  ffprobe: 'https://ffmpeg.org/download.html#build-mac', node: 'https://nodejs.org/en/download', homebrew: 'https://brew.sh/',
+  'yt-dlp': 'https://github.com/yt-dlp/yt-dlp/releases', ffmpeg: 'https://ffmpeg.org/download.html',
+  ffprobe: 'https://ffmpeg.org/download.html', node: 'https://nodejs.org/en/download', homebrew: 'https://brew.sh/',
   application: 'https://github.com/Z3FisherX/clipkeep/releases', licenses: 'https://github.com/Z3FisherX/clipkeep/blob/main/THIRD_PARTY_NOTICES.md',
 };

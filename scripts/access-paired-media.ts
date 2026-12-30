@@ -1,9 +1,10 @@
+import { testTools } from './test-tools';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../electron/process';
+import { createAppRunner } from '../electron/process';
 import { startPublicProxy } from '../electron/network/public-proxy';
 import { createNetworkRunner } from '../electron/network/runner';
 import { createSessionRunner } from '../electron/access/runner';
@@ -13,8 +14,11 @@ import { parseSource } from '../electron/sources/urls';
 import { sanitizeMetadata } from '../electron/sources/metadata';
 import { executeJob } from '../electron/pipeline';
 import type { Job } from '../shared/contracts';
+const report = resolve('evidence/access-recovery-20261023');
+await mkdir(report, { recursive: true });
 const root = await mkdtemp(resolve('evidence/runtime-access-paired-'));
-const tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const run = await createAppRunner(root);
+const tools = testTools();
 await run(tools.ffmpeg,['-hide_banner','-loglevel','error','-nostdin','-n','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2',
   '-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',join(root,'video.mp4')]);
 await run(tools.ffmpeg,['-hide_banner','-loglevel','error','-nostdin','-n','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=2',
@@ -50,6 +54,6 @@ try {
   assert.ok(requests.every(value=>value.cookie));
   assert.equal(requests.filter(value=>value.path==='/video.mp4').length,1);
   assert.equal(requests.filter(value=>value.path==='/audio.mp4').length,2);
-  await writeFile('evidence/access-recovery-20261023/paired-media-results.json',JSON.stringify({passed:true,root,outcomes,requests,date:new Date().toISOString()},null,2));
+  await writeFile(join(report, 'paired-media-results.json'),JSON.stringify({passed:true,root,outcomes,requests,date:new Date().toISOString()},null,2));
   console.log(JSON.stringify({passed:true,outcomes,requests}));
 } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));}

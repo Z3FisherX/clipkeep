@@ -5,7 +5,8 @@ export interface CapturedMedia {
   id: string; kind: 'mp4' | 'hls' | 'dash'; host: string; label: string; role?: 'video' | 'audio' | 'combined'; probe?: { status?: number; bytes?: number; failure?: 'network' | 'format' };
 }
 export interface AccessSessionState {
-  platform: AccessPlatform; publicUrl: string; ready: boolean; opened: boolean; message: string; candidates: CapturedMedia[];
+  platform: AccessPlatform; platformAuthorized?: boolean; publicUrl: string; ready: boolean; opened: boolean; message: string; candidates: CapturedMedia[];
+  authorization?: { requestId: string; confirmed: boolean };
 }
 export interface AccessWindowState { name: string; publicUrl: string; origin: string; ready: boolean; message: string; candidateCount: number; loginOnly?: boolean }
 export interface AccessWindowApi {

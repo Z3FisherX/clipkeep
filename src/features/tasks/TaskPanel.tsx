@@ -1,64 +1,119 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { canRetryNetwork, type HistoryPage, type HistoryQuery } from '../../../shared/tasks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { HistoryPage, TaskRecord } from '../../../shared/tasks';
+import { canRetryNetwork } from '../../../shared/tasks';
+import { PLATFORMS, platformFromInput } from '../../../shared/platforms';
+import { Icon } from '../../Icons';
 import type { Controller } from '../../useDownloader';
 import { TaskCard } from './TaskCard';
-import { Icon } from '../../Icons';
+import type { QuickDownloads } from '../quick/useQuickDownloads';
+import type { QuickItem } from '../quick/quickModel';
+import { IssueRow } from '../quick/QuickStatus';
 import './tasks.css';
-export function TaskPanel({ c, children }: { c: Controller; children?: ReactNode }) {
-  const [tab, setTab] = useState('queue');
-  const [query, setQuery] = useState<HistoryQuery>({ page: 0 });
-  const [history, setHistory] = useState<HistoryPage>({ items: [], total: 0, page: 0 });
-  const [confirm, setConfirm] = useState(false);
-  const [search, setSearch] = useState('');
-  const locatedToken = useRef<number | undefined>(undefined);
+
+export const views = ['全部任务','下载中','需处理','已完成'] as const;
+export type View = typeof views[number];
+function category(task: TaskRecord): View {
+  if (task.status === 'done' && !task.trashed) return '已完成';
+  return ['queued','running','cancelling'].includes(task.status) ? '下载中' : '需处理';
+}
+export function useLibrary(c: Controller, quick: QuickDownloads) {
+  const [view, setView] = useState<View>('全部任务');
+  const [text, search] = useState(''), [platform, filter] = useState('');
   const queue = c.state.queue;
+  const [history, setHistory] = useState<HistoryPage>();
+  const [request, requestPage] = useState<{ page: number; id?: string }>({ page: 0 });
+  const pageToReveal = useRef<HistoryPage | undefined>(undefined);
+  const list = useRef<HTMLDivElement>(null);
+  const pendingPage = useRef(false);
+  const changePage = (page: number, reveal = false) => {
+    pendingPage.current = reveal;
+    requestPage({ page });
+  };
+  useLayoutEffect(() => {
+    if (!history || history !== pageToReveal.current) return;
+    pageToReveal.current = undefined;
+    const first = history.items[0];
+    const row = first && list.current?.querySelector<HTMLElement>('[data-task-id="' + first.id + '"]');
+    row?.scrollIntoView({ block: 'start' });
+    row?.focus({ preventScroll: true });
+  }, [history]);
+  const group = view === '已完成' ? 'completed' : view === '需处理' ? 'attention' : view === '下载中' ? 'active' : undefined;
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(value => ({ ...value, text: search, page: 0 })), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
+    if (!queue) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const result = await window.desktop.history({ ...request, archived: true, category: group, text, platform });
+      if (cancelled) return;
+      if (result.ok) {
+        if (pendingPage.current) pageToReveal.current = result.value;
+        pendingPage.current = false;
+        setHistory(result.value);
+      }
+      else c.setError(result.error);
+    }, text ? 150 : 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [queue?.historyVersion, group, text, platform, request]);
+  const reset = () => { search(''); filter(''); changePage(0); };
+  useEffect(() => { if (c.location) { reset(); setView('全部任务'); requestPage({ page: 0, id: c.location.id }); } }, [c.location]);
+  const token = useRef<number>(0);
   useEffect(() => {
-    if (!c.location) return;
-    if (queue?.tasks.some(task => task.id === c.location?.id)) setTab('queue');
-    else { setTab('history'); setSearch(''); setQuery({ id: c.location.id }); }
-  }, [c.location]);
-  useEffect(() => {
-    if (!c.location || locatedToken.current === c.location.token) return;
-    const card = document.querySelector<HTMLElement>(`[data-task-id="${c.location.id}"]`);
-    card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); card?.focus({ preventScroll: true });
-    if (card) locatedToken.current = c.location.token;
-  }, [c.location, tab, history, queue?.historyVersion]);
-  useEffect(() => {
-    if (tab !== 'history') return;
-    let current = true;
-    void window.desktop.history(query).then(result => {
-      if (!current || !result.ok) return;
-      setHistory(result.value);
-      if (query.id || result.value.page !== (query.page ?? 0)) setQuery(value => ({ ...value, page: result.value.page, id: undefined }));
-    });
-    return () => { current = false; };
-  }, [tab, query, queue?.historyVersion]);
-  if (!queue) return null;
-  const retryIds = queue.tasks.filter(task => task.id !== queue.activeId && canRetryNetwork(task)).slice(0, 1000).map(task => task.id);
+    if (!c.location || c.location.token === token.current) return;
+    const target = document.querySelector<HTMLElement>('[data-task-id="' + c.location.id + '"]');
+    if (target) {
+      token.current = c.location.token;
+      target.scrollIntoView({ block: 'nearest' }); target.focus({ preventScroll: true });
+    }
+  }, [view, platform, text, c.location, history, queue?.historyVersion]);
+  const match = (id: string | undefined, title: string) => (!platform || platform === id) && title.toLowerCase().includes(text.trim().toLowerCase());
+  const map = new Map((queue?.tasks ?? []).map(t => [t.id, t]));
+  const archived = (history?.items ?? []).filter(t => !map.has(t.id) && match(t.info.platform, t.info.title + ' ' + t.info.uploader)
+    && (view === '全部任务' || category(t) === view));
+  const tasks = [...map.values()].filter(t => match(t.info.platform, t.info.title + ' ' + t.info.uploader));
+  const issues = quick.issues.filter(item => match(platformFromInput(item.url), item.info?.title ?? item.url));
+  const byView = (v: View) => tasks.filter(t => v === '全部任务' || category(t) === v);
+  const showIssues = (v: View) => v === '全部任务' || v === '需处理';
+  const completed = history?.completed ?? 0, attention = history?.attention ?? 0;
+  const counts = { '全部任务': completed + attention, '下载中': 0, '需处理': attention, '已完成': completed };
+  return { view, setView: (next: View) => { setView(next); changePage(0); },
+    text, search: (value: string) => { search(value); changePage(0); },
+    platform, filter: (value: string) => { filter(value); changePage(0); }, reset,
+    tasks: [...byView(view), ...archived], issues: showIssues(view) ? issues : [], history, list, changePage: (page: number) => changePage(page, true),
+    count: (v: View) => byView(v).length + counts[v] + (showIssues(v) ? issues.length : 0) };
+}
+
+interface Props {
+  c: Controller; quick: QuickDownloads; library: ReturnType<typeof useLibrary>;
+  playlist(item: QuickItem): void; network(): void;
+}
+export function TaskPanel({ c, quick, library: l, playlist, network }: Props) {
+  const queue = c.state.queue;
+  const resume = queue?.paused && queue.autoStartBlocked;
+  const retry = l.tasks.filter(t => canRetryNetwork(t) && queue?.tasks.some(item => item.id === t.id)
+    && !queue.activeIds?.includes(t.id)).slice(0,1000);
   return <section className="task-panel" aria-label="任务管理">
-    <div className="task-toolbar"><div role="tablist" aria-label="下载记录" onKeyDown={e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { setTab(tab === 'queue' ? 'history' : 'queue'); e.preventDefault(); } }}><button role="tab" aria-selected={tab === 'queue'} onClick={() => setTab('queue')}>当前任务 <span className="tab-count">{queue.tasks.filter(task => !['done', 'failed', 'cancelled'].includes(task.status)).length}</span></button><button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}>历史</button></div>
-      {(!queue.paused || queue.autoStartBlocked) && <button className="queue-toggle" disabled={c.queuePending} onClick={() => void c.act(() => window.desktop.taskAction({ action: queue.paused ? 'run' : 'pause' }))}>{queue.paused ? '继续队列' : '当前任务完成后暂停'}</button>}</div>
-    {children}
-    {tab === 'queue' && retryIds.length > 0 && <div className="network-retry">
-      <span>{retryIds.length} 条任务网络中断</span>
-      <button disabled={c.queuePending} onClick={() => void c.act(() => window.desktop.taskAction({ action: 'retryNetwork', ids: retryIds }))}>
-        {queue.autoStartBlocked ? '重新排队' : '重试'}这 {retryIds.length} 条
-      </button>
-    </div>}
-    {queue.message && <p role="status">{queue.message}</p>}
-    {tab === 'history' && <><div className="task-toolbar"><input aria-label="搜索历史" placeholder="搜索标题或作者" value={search} onChange={e => setSearch(e.target.value)} />
-      <select aria-label="历史状态" value={query.status ?? ''} onChange={e => setQuery({ ...query, status: (e.target.value || undefined) as HistoryQuery['status'], page: 0 })}><option value="">全部</option><option value="done">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button onClick={() => setConfirm(true)}>清空历史</button></div>
-      {confirm && <div className="task-toolbar"><span>清空记录、同步备份与恢复文件，成品继续保留。</span><button onClick={() => void c.act(() => window.desktop.taskAction({ action: 'clearHistory' }), () => setConfirm(false))}>确认清空记录</button><button onClick={() => setConfirm(false)}>保留记录</button></div>}</>}
-    <div className="task-list" role="tabpanel" aria-label={tab === 'queue' ? '当前任务' : '历史'} tabIndex={0}>
-    {(tab === 'queue' ? queue.tasks : history.items).map(task => <TaskCard key={`${task.id}:${task.revision}`} task={task} c={c} history={tab === 'history'} />)}
-    {tab === 'queue' && queue.tasks.length === 0 && <div className="empty-tasks"><span className="empty-icon"><Icon name="download" size={24} /></span><div><strong>等待添加任务</strong><p></p></div></div>}
-    {tab === 'history' && history.items.length === 0 && <div className="empty-tasks"><span className="empty-icon"><Icon name="folder" size={24} /></span><div><strong>{query.text || query.status ? '试试其他关键词或状态' : '暂无历史记录'}</strong><p>{query.text || query.status ? '搜索标题、作者，或切换全部状态。' : ''}</p></div></div>}
+    <div className="task-toolbar"><h2>{l.view}</h2>
+      <button className="queue-toggle" onClick={() => void c.act(() => window.desktop.taskAction({ action: resume ? 'run' : 'pause' }))}>
+        <Icon size={15} name={resume ? 'resume' : 'pause'}/>{resume ? '继续队列' : '暂停队列'}</button>
+      <label className="search"><Icon size={15} name="search"/><input type="search" maxLength={300} aria-label="搜索任务" placeholder="搜索标题或作者" value={l.text} onChange={e => l.search(e.target.value)}/></label>
+      <select aria-label="平台筛选" value={l.platform} onChange={e => l.filter(e.target.value)}><option value="">全部平台</option>
+        {PLATFORMS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
     </div>
-    <small className="scroll-hint">向下滚动查看任务 · 方向键切换标签</small>
-    {tab === 'history' && <div className="task-toolbar history-pagination"><span>共 {history.total} 条记录</span><div><button disabled={!history.page} onClick={() => setQuery({ ...query, page: history.page - 1 })}>上一页</button><button disabled={(history.page + 1) * 30 >= history.total} onClick={() => setQuery({ ...query, page: history.page + 1 })}>下一页</button></div></div>}
+    {!!retry.length && <div className="notice warning">{retry.length} 条任务网络中断
+      <button onClick={() => void c.act(() => window.desktop.taskAction({ action: 'retryNetwork', ids: retry.map(t => t.id) }))}>全部断点续传</button>
+      <button className="ghost" onClick={network}>检查代理</button></div>}
+    <div ref={l.list} className="task-list" tabIndex={0}>
+      {l.issues.map(item => <IssueRow key={item.id} {...{item, c, quick, playlist}}/>)}
+      {l.tasks.map(task => <TaskCard key={task.id + ':' + task.revision} {...{task,c,network}}/>)}
+      {l.history && l.history.total > 30 && <nav aria-label="历史记录分页" className="history-pages">
+        <button disabled={!l.history.page} onClick={() => l.changePage((l.history?.page ?? 0) - 1)}>上一页</button>
+        <span>历史记录 {l.history.page + 1} / {Math.ceil(l.history.total / 30)}</span>
+        <button disabled={(l.history.page + 1) * 30 >= l.history.total} onClick={() => l.changePage((l.history?.page ?? 0) + 1)}>下一页</button>
+      </nav>}
+      {!l.count(l.view) && <div className="empty-tasks"><Icon name="layers" size={36}/>
+        <h3>{l.text || l.platform ? '没有匹配的任务' : l.view === '全部任务' ? '从一条链接开始' : '暂无' + l.view + '的任务'}</h3>
+        {l.text || l.platform ? <button className="ghost" onClick={l.reset}>清除筛选</button> :
+          l.view === '全部任务' && <p>粘贴分享文案或拖入链接，一次最多添加 50 条。</p>}
+      </div>}
+    </div>
   </section>;
 }

@@ -1,5 +1,11 @@
-export function Icon({ name, size = 20 }: { name: 'download' | 'folder' | 'play' | 'audio' | 'both' | 'arrow' | 'check' | 'shield' | 'link' | 'layers'; size?: number }) {
+export function Icon({ name, size = 20 }: { name: 'pause' | 'resume' | 'settings' | 'alert' | 'done' | 'search' | 'download' | 'folder' | 'play' | 'audio' | 'both' | 'arrow' | 'check' | 'shield' | 'link' | 'layers'; size?: number }) {
   const paths = {
+    pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
+    resume: <path d="M7 4l12 8-12 8z" />,
+    alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2" /></>,
+    done: <><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6" /></>,
+    search: <><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6" /></>,
+    settings: <><path d="M4 6h3m4 0h9M4 12h10m4 0h2M4 18h5m4 0h7"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></>,
     download: <><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></>,
     folder: <path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2" />,
     play: <><rect x="3" y="4" width="18" height="16" rx="4" /><path d="m10 9 5 3-5 3z" /></>,

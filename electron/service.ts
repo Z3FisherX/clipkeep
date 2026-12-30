@@ -9,10 +9,14 @@ import type { VideoSource } from './sources/urls';
 import { requireTools } from './tools';
 import { baseArgs, sourceArgs } from './commands';
 import { executeJob } from './pipeline';
+import { isYtdlpBinary } from './process/platform';
 import type { Runner } from './process';
 import type { ResolveAccess } from './access/contracts';
 import type { AccessSessionState } from '../shared/access';
+import type { Thumbnails } from './files/thumbnails';
+import { selectedMetadata } from './sources/identity';
 export interface ServiceOptions {
+  thumbnails?: Thumbnails;
   saveDirectory: string; mock: boolean; runner: Runner; detect: () => Promise<ToolInfo[]>;
   changed: (state: Snapshot) => void;
   invalidateTools?: () => void;
@@ -39,6 +43,12 @@ export class DownloadService {
       saveDirectory: this.options.saveDirectory, mock: this.options.mock, access: this.options.accessSnapshot?.() };
   }
   refreshAccess() { this.emit(); }
+  forkPrepared() {
+    const copy = new DownloadService(this.options);
+    copy.source = this.source;
+    copy.sourceRunner = this.sourceRunner;
+    return copy;
+  }
   reference() {
     const source = this.originalSource;
     if (!source || !this.info) throw new AppError('NO_INFO', '请先读取视频信息');
@@ -52,7 +62,7 @@ export class DownloadService {
     const tools = await this.readyTools();
     if (shouldCancel()) throw new AppError('CANCELLED', '任务已取消');
     if (localOnly) this.jobRunner = async (binary, args, options) => {
-      if (binary.endsWith('yt-dlp') && args.includes('--')) throw new AppError('SOURCE_EXPIRED', '请重新准备来源以继续下载');
+      if (isYtdlpBinary(binary) && args.includes('--')) throw new AppError('SOURCE_EXPIRED', '请重新准备来源以继续下载');
       return this.options.runner(binary, args, options);
     };
     this.launch(tools, useBrowser);
@@ -98,7 +108,12 @@ export class DownloadService {
     const request = context?.source ?? source;
     const runner = context?.runner ?? this.options.runner;
     const text = await this.readMetadata(request, tools, useBrowser, signal, runner);
-    const parsed = sanitizeMetadata(JSON.parse(text), request.url, request);
+    const raw: unknown = JSON.parse(text);
+    const parsed = sanitizeMetadata(raw, request.url, request);
+    const selected = selectedMetadata(raw, request);
+    if (this.options.thumbnails && selected && typeof selected === 'object' && 'thumbnail' in selected
+      && typeof selected.thumbnail === 'string' && selected.thumbnail.length <= 8192)
+      parsed.thumbnail = await this.options.thumbnails.fetch(selected.thumbnail, signal);
     const info = context?.source ? { ...parsed, id: source.id, platform: source.platform, url: source.publicUrl,
       title: context.title ?? parsed.title, duration: parsed.duration ?? context.duration, captured: true, videoIndex: undefined, videoCount: undefined } : parsed;
     if (signal.aborted) throw new AppError('CANCELLED', '已取消读取。');
@@ -157,11 +172,18 @@ export class DownloadService {
     const signal = this.controller.signal;
     const update = (patch: Partial<Job>) => {
       if (patch.phase && patch.phase !== job.phase) Object.assign(job, { phaseStartedAt: Date.now(), stagePercent: undefined });
+      if (patch.percent !== undefined) job.stageIndex = patch.percent < 86 ? 0 : patch.percent < 90 ? 1 : 2;
       Object.assign(job, patch); this.emit();
     };
     this.emit();
-    this.pending = executeJob(job, tools, this.jobRunner ?? this.options.runner, signal, useBrowser, update, this.jobSource?.url)
-      .then(() => update({ status: 'done', phase: '已保存到本机', percent: 100, detail: '文件时长、音视频轨及完整包扫描通过' }))
+    const cover = job.embedMetadata && job.info.thumbnail ? this.options.thumbnails?.read(job.info.thumbnail) : undefined;
+    this.pending = Promise.resolve(cover).then(image => executeJob(job, tools, this.jobRunner ?? this.options.runner,
+      signal, useBrowser, update, this.jobSource?.url, image?.path))
+      .then(async () => {
+        const sizes = await Promise.all(job.outputs.map(path => stat(path).then(entry => entry.size, () => 0)));
+        update({ status: 'done', phase: '已保存到本机', percent: 100, outputBytes: sizes.reduce((sum, n) => sum + n, 0),
+          detail: '文件时长、音视频轨及完整包扫描通过' });
+      })
       .catch((error: unknown) => {
         const fault = friendlyError(error);
         if (['TOOL_MISSING', 'TOOL_FAILED', 'FAILED'].includes(fault.code)) this.options.invalidateTools?.();

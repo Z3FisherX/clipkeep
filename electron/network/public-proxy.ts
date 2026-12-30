@@ -3,6 +3,7 @@ import { createConnection, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { randomBytes } from 'node:crypto';
 import { blockedAddress, resolvePublicAddress, type PublicAddress } from './public-address';
+import { compatibleLookup, createPublicDnsLookup, type DnsLookup } from './public-dns';
 import { connectOutbound, type OutboundProxy } from './outbound';
 import { AppError } from '../errors';
 export interface PublicProxy {
@@ -11,6 +12,7 @@ export interface PublicProxy {
 export interface ProxyDependencies {
   outbound?: OutboundProxy;
   resolveAddress?: (host: string) => Promise<PublicAddress>;
+  lookup?: DnsLookup;
   connect?: (address: PublicAddress, port: number) => Socket;
 }
 interface ProxyState {
@@ -84,8 +86,11 @@ async function tunnel(state: ProxyState, message: IncomingMessage, client: Duple
 }
 export async function startPublicProxy(dependencies: ProxyDependencies = {}): Promise<PublicProxy> {
   const token = randomBytes(24).toString('hex');
+  const encrypted = createPublicDnsLookup(() => startPublicProxy({ outbound: dependencies.outbound }));
+  const resolveAddress = dependencies.resolveAddress ?? (host =>
+    resolvePublicAddress(host, name => compatibleLookup(name, dependencies.lookup, encrypted)));
   const state: ProxyState = { outbound: dependencies.outbound, authorization: `Basic ${Buffer.from(`clipkeep:${token}`).toString('base64')}`, closed: false, blocked: false,
-    sockets: new Set(), addresses: new Map(), resolveAddress: dependencies.resolveAddress ?? resolvePublicAddress,
+    sockets: new Set(), addresses: new Map(), resolveAddress,
     connect: dependencies.connect ?? ((address, port) => createConnection({ host: address.address, port, family: address.family })) };
   const server = createServer((message, response) => {
     if (message.headers['proxy-authorization'] !== state.authorization) { response.writeHead(407, { 'Proxy-Authenticate': 'Basic realm="clipkeep"' }).end(); return; }

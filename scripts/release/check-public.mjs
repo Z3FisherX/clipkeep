@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { lstat, readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 
-const paths = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+const deleted = new Set(execFileSync('git', ['ls-files', '--deleted', '-z'], { encoding: 'utf8' }).split('\0'));
+const paths = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter(path => path && !deleted.has(path));
 const forbidden = /^(?:node_modules|dist|dist-electron|release|evidence)(?:\/|$)|(^|\/)(?:secrets|credentials[^/]*)(?:\/|$)|(^|\/)\.env(?:\.|$)|\.(?:pem|key|p12|pfx)$/i;
 const personalPath = /\/Users\/(?!you(?:\/|\b)|example(?:\/|\b))[^/\s"'<>]+\//;
 const secretValue = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:ghp|github_pat)_[A-Za-z0-9_]{30,}\b/;
@@ -18,12 +19,12 @@ function checkLinks(path, text) {
 }
 let bytes = 0;
 for (const path of paths) {
-  if (forbidden.test(path) || path === 'vendor/yt-dlp') { failures.push(`${path}: local-only path`); continue; }
+  if (forbidden.test(path) || /^vendor\/(?:yt-dlp|ffmpeg|ffprobe|node)(?:\.exe)?$/.test(path)) { failures.push(`${path}: local-only path`); continue; }
   const info = await lstat(path);
   if (!info.isFile()) { failures.push(`${path}: expected regular file`); continue; }
   bytes += info.size;
   if (info.size > 10 * 1024 * 1024) { failures.push(`${path}: exceeds source file limit`); continue; }
-  if (!/\.(?:png|icns)$/i.test(path)) {
+  if (!/\.(?:png|icns|ico)$/i.test(path)) {
     const text = await readFile(path, 'utf8');
     checkLinks(path, text);
     if (personalPath.test(text)) failures.push(`${path}: personal absolute path`);

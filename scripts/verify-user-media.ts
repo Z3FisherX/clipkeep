@@ -1,12 +1,14 @@
-import { mkdtemp, copyFile, writeFile, readFile } from 'node:fs/promises';
+import { testTools } from './test-tools';
+import { mkdir, mkdtemp, copyFile, writeFile, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { run, type Runner } from '../electron/process';
 import { executeJob } from '../electron/pipeline';
-import type { Job, Tools } from '../shared/contracts';
+import type { Job } from '../shared/contracts';
 const output = resolve('evidence/user-optimization-20261103');
+await mkdir(output, { recursive: true });
 const root = await mkdtemp(join(output, 'media-'));
-const tools: Tools = { ytdlp: '/fixture/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const tools = testTools();
 const raw = join(root, 'original.webm');
 await run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libvpx-vp9', '-c:a', 'libopus', raw]);
 const results: object[] = [];
@@ -21,7 +23,7 @@ async function scenario(encoding: 'compatible' | 'original', mode: 'both' | 'aud
   const job: Job = { id: 'real-media', info: { id: 'real-media', platform: 'generic', url: 'https://example.com/video', title: 'Original video', uploader: 'Fixture', duration: 3,
     qualities: [{ id: 'muxed', height: 180, width: 320, label: '180p', hasAudio: true }], audioId: 'muxed', hasAudio: true },
     mode, encoding, qualityId: 'muxed', directory, status: 'running', phase: '', percent: 0, detail: '', outputs: [], attempt: 1 };
-  const update = (patch: Partial<Job>) => { Object.assign(job, patch); events.push(patch); if (cancel && patch.phase === '转换兼容格式') controller.abort(); };
+  const update = (patch: Partial<Job>) => { Object.assign(job, patch); events.push(patch); if (cancel && patch.stageIndex === 1 && patch.percent === 86) controller.abort(); };
   if (cancel) {
     await assert.rejects(executeJob(job, tools, runner, controller.signal, false, update), { code: 'CANCELLED' });
     cancel = false; controller = new AbortController(); job.attempt++;

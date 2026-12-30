@@ -60,6 +60,7 @@ export async function cleanTaskRecovery(task: TaskRecord) {
 export async function cleanRecovery(tasks: TaskRecord[], days: number, expiredOnly: boolean, id?: string) {
   const cutoff = Date.now() - days * 86400_000;
   for (const task of tasks.filter(value => (!id || value.id === id) && !['running', 'cancelling'].includes(value.status))) {
+    if (expiredOnly && days === 0 && (task.status === 'interrupted' || task.status === 'queued')) continue;
     const end = task.endedAt ?? (task.status === 'interrupted' ? task.updatedAt : undefined);
     if (!expiredOnly || end !== undefined && end <= cutoff) await cleanTaskRecovery(task);
   }

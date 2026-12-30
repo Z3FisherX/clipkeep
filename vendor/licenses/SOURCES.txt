@@ -1,5 +1,5 @@
 yt-dlp 2026.08.19
-The upstream universal macOS executable is included without modification.
+The platform package includes the upstream macOS or Windows executable.
 Upstream release, source archives and build instructions:
 https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19
 https://github.com/yt-dlp/yt-dlp/tree/2026.08.19
@@ -10,3 +10,12 @@ yt-dlp itself is Unlicense; the standalone executable includes third-party code
 and the combined standalone distribution is GPLv3+. See the included upstream
 UNLICENSE and THIRD_PARTY_LICENSES text for dependency notices and terms.
 No FFmpeg, ffprobe or Node.js executables are redistributed in this application package.
+
+Jellyfin FFmpeg and ffprobe v8.1.4-1 portable GPL builds (macarm64 and win64)
+https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.4-1
+https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.4-1
+https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.4-1/ffbuild
+
+Node.js v24.21.0
+https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+https://nodejs.org/dist/v24.21.0/node-v24.21.0.tar.gz

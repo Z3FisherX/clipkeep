@@ -14,7 +14,7 @@ const QUICK = { autoStart: true };
 
 test('quick requests run once on idle, append during execution and restart naturally after draining', async () => {
   const { queue, control, calls } = await fixture();
-  control.delay = 65;
+  control.delay = 65; await queue.preferences({ concurrency: 1 });
   assert.equal(queue.snapshot().queue?.autoStartBlocked, false);
   const info = await queue.inspect(url(), false);
   const input = enqueueSchema.parse({ inspectionId: info.inspectionId, requestId: randomUUID(), mode: 'video',

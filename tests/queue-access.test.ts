@@ -7,6 +7,7 @@ import { fixture, add, until, completed } from './fixtures/queue';
 import { parseSource } from '../electron/sources/urls';
 import type { QueueService } from '../electron/queue/service';
 import { AppError } from '../electron/errors';
+import { isYtdlpBinary } from '../electron/process/platform';
 const video = (id: string) => `https://www.douyin.com/video/${id}`;
 async function captured(queue: QueueService, url: string) {
   const info = await queue.inspect(url, false, undefined, { useSession: true });
@@ -24,7 +25,7 @@ test('same-platform prepared tasks freeze distinct captured URLs while reads con
 });
 test('revoking a platform cancels its activity and lets public work proceed', async () => {
   const { create, runner, calls, control } = await fixture(); control.delay = 100;
-  const queue = create({ resolveAccess: async () => ({ runner }) }); await queue.initialize();
+  const queue = create({ resolveAccess: async () => ({ runner }) }); await queue.initialize(); await queue.preferences({ concurrency: 1 });
   const a = await captured(queue, video('6961737553342991651'));
   const b = await captured(queue, video('7696307124208422159'));
   const c = await add(queue);
@@ -36,7 +37,7 @@ test('revoking a platform cancels its activity and lets public work proceed', as
 test('expired captured sources require new preparation, other tasks remain runnable', async () => {
   const { create, runner } = await fixture();
   const queue = create({ resolveAccess: async () => ({ runner: async (binary, args, options) => {
-    if (binary.endsWith('yt-dlp') && !args.includes('--dump-single-json')) throw new AppError('SOURCE_EXPIRED', '请重新识别播放来源');
+    if (isYtdlpBinary(binary) && !args.includes('--dump-single-json')) throw new AppError('SOURCE_EXPIRED', '请重新识别播放来源');
     return runner(binary, args, options);
   } }) }); await queue.initialize();
   const a = await captured(queue, video('6961737553342991651')); const b = await add(queue);

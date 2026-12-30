@@ -1,3 +1,4 @@
+import { testTool } from './test-tools.ts';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, unlink } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const output = resolve('evidence/quick-download');
 await mkdir(output, { recursive: true });
 const root = await mkdtemp(join(output, 'ui-'));
-execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=3',
+execFileSync(testTool('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=3',
   '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'fixture.mp4')]);
 await writeFile(join(root, 'access-fixture'), 'fixture');
 const env = { ...process.env, CLIPKEEP_TEST_MODE: '1', CLIPKEEP_TEST_ROOT: root };
@@ -28,7 +29,7 @@ const remove = name => unlink(join(root, name));
 const mark = text => { checks.push(text); console.log('PASS', text); };
 const shot = name => page.screenshot({ path: join(root, name + '.png'), animations: 'disabled' });
 const shortcut = () => app.evaluate(({ app }) => app.emit('clip:test-quick-paste'));
-const issues = page.getByRole('dialog', { name: '待处理与重复项' });
+const issues = page.locator('.task-list');
 async function waitForState(predicate) {
   for (let i = 0; i < 250; i++) {
     const state = await snapshot();
@@ -45,9 +46,9 @@ async function paste(text) {
 async function preview() {
   const quality = page.getByLabel('清晰度', { exact: true });
   const read = async () => {
-    await button('读取视频').click();
+    await button(await quality.isVisible() ? '重新读取' : '预览选项',page.locator('.composer')).click();
     await page.locator('.video-preview').waitFor();
-    await page.waitForFunction(() => !window.document.querySelector('.download-button').disabled);
+    await page.waitForFunction(() => !window.document.querySelector('.preview-actions .primary').disabled);
   };
   await input.fill(url(0)); await read();
   await quality.selectOption('136'); await read(); assert.equal(await quality.inputValue(), '136');
@@ -81,15 +82,13 @@ async function streaming() {
 async function exceptions() {
   await paste([url(0), 'https://weixin.qq.com/sph/Abc123xyz', 'https://media.example.com/movie.mp4', url(3)].join('\n'));
   await settled(4);
-  await button('查看待处理与重复项').click();
-  await button('定位已有记录', issues).waitFor();
-  await button('登录元宝后下载', issues).waitFor();
+  await button('定位已有', issues).waitFor();
+  await button('授权元宝并继续', issues).waitFor();
   await shot('issues');
   await issues.getByLabel('选择帖子视频').selectOption('2');
   const done = await settled(5);
   assert.equal(done.tasks.at(-1).info.videoIndex, 2);
-  assert.equal(await issues.locator('.quick-issue').count(), 2);
-  await button('关闭', issues).click();
+  assert.equal(await issues.locator('.issue-card').count(), 2);
   mark('已有记录、登录要求和多视频分别待处理，普通链接成功，选中第 2 条后自动保存');
 }
 async function original() {
@@ -109,7 +108,7 @@ async function retry() {
   await paste([url(6), url(7)].join('\n'));
   await waitForState(q => q.paused && !q.activeId && q.tasks.filter(t => t.status === 'failed').length === 2);
   await remove('fail-download');
-  await button('重试这 2 条').click();
+  await button('全部断点续传').click();
   const result = await settled(9);
   assert(result.tasks.slice(-2).every(t => t.attempt === 2));
   assert(result.tasks.slice(0, -2).every(t => t.attempt === 1));
@@ -117,10 +116,10 @@ async function retry() {
 }
 async function shortcuts() {
   assert.equal(await shortcut(), false);
-  await button('设置与帮助').click();
-  const toggle = page.getByRole('checkbox', { name: /启用全局快捷键/ });
+  await button('偏好设置').click();
+  const toggle = page.getByRole('switch', { name: /启用全局快捷键/ });
   await toggle.check();
-  await page.waitForFunction(() => !window.document.querySelector('.settings-section input[type=checkbox]').disabled);
+  await page.waitForFunction(() => !window.document.querySelector('input[role=switch][aria-label*=全局快捷键]').disabled);
   assert.equal((await page.evaluate(() => window.desktop.getQuickShortcut())).value, true);
   await page.keyboard.press('Escape');
   await fixture('slow-read');
@@ -135,18 +134,17 @@ async function shortcuts() {
   const results = await settled(11);
   assert.deepEqual(results.tasks.slice(-2).map(task => task.info.id), ['abcdefghij8', 'abcdefghijY']);
   assert(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()));
-  await button('设置与帮助').click();
-  await page.waitForFunction(() => window.document.querySelector('.settings-section input[type=checkbox]').checked);
+  await button('偏好设置').click();
+  await page.waitForFunction(() => window.document.querySelector('input[role=switch][aria-label*=全局快捷键]').checked);
   await toggle.uncheck();
-  await page.waitForFunction(() => !window.document.querySelector('.settings-section input[type=checkbox]').disabled);
+  await page.waitForFunction(() => !window.document.querySelector('input[role=switch][aria-label*=全局快捷键]').disabled);
   await page.keyboard.press('Escape');
   assert.equal(await shortcut(), false);
   mark('快捷键默认关闭，显式启用后模拟连续触发可唤醒、顺序保存，禁用后解绑');
 }
 async function login() {
   const count = (await snapshot()).queue.tasks.length;
-  await button('查看待处理与重复项').click();
-  await button('登录元宝后下载', issues).click();
+  await button('授权元宝并继续', issues).click();
   await waitForState(() => app.windows().some(w => w.url().startsWith('https://yuanbao.tencent.com')));
   const remote = app.windows().find(w => w.url().startsWith('https://yuanbao.tencent.com'));
   const toolbar = app.windows().find(w => w.url() === 'app://clipkeep/access.html');
@@ -156,25 +154,23 @@ async function login() {
   await button('返回拾片', toolbar).click();
   const result = await settled(count + 1);
   assert.equal(result.tasks.at(-1).accessMode, 'session');
-  await button('关闭', issues).click();
   mark('视频号需显式授权，模拟授权后自动继续原来的链接');
 }
 async function repeatFromHistory() {
   const initial = (await snapshot()).queue.tasks;
   const first = initial[0];
-  await button('视频 + 音频 MP4 + M4A').click();
+  await button('双份').click();
   await waitForState((q, state) => state.preferences.mode === 'both');
-  await page.getByRole('tab', { name: '历史', exact: true }).click();
-  await button('重新下载', page.locator('[data-task-id="' + first.id + '"]')).click();
-  assert.equal(await button('带声视频 MP4').getAttribute('aria-pressed'), 'true');
+  await button('已完成').click();
+  await button('更多操作', page.locator('[data-task-id="' + first.id + '"]')).click();
+  await button('重新下载').click();
+  assert.equal(await button('视频').getAttribute('aria-pressed'), 'true');
   await button('开始下载').click();
   await page.getByText('已跳过重复 2 条').waitFor();
-  await button('查看待处理与重复项').click();
-  await issues.getByRole('button', { name: '仍然添加' }).last().click();
+  await button('仍然下载', issues).last().click();
   const outcome = await settled(initial.length + 1);
   assert.equal(outcome.tasks.at(-1).mode, first.mode);
   assert.equal(outcome.tasks.at(-1).outputs.length, 1);
-  await button('关闭', issues).click();
   mark('重新下载先确认重复，沿用界面显示的视频模式而非全局双输出');
 }
 async function paused() {
@@ -186,8 +182,8 @@ async function paused() {
   await waitForState((q, s) => !s.inspecting);
   await remove('slow-read');
   assert.equal((await snapshot()).queue.tasks.length, count);
-  await input.fill(url(9)); await button('读取视频').click();
-  await button('加入队列').click();
+  await input.fill(url(9)); await button('预览选项', page.locator('.composer')).click();
+  await button('仅加入队列').click();
   await waitForState(q => q.tasks.length === count + 1);
   await input.fill('');
   await paste(url('Z'));

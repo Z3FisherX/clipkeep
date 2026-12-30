@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Snapshot } from '../shared/contracts';
+import { useEffect, useState } from 'react';
+import type { PlaylistEntry, Snapshot } from '../shared/contracts';
 import type { QualityPolicy } from '../shared/tasks';
 import { preferredQuality } from '../shared/tasks';
 import { useAsyncAction } from './useAsyncAction';
@@ -14,15 +14,22 @@ export function useDownloader() {
   const queueActions = useAsyncAction();
   const [location, setLocation] = useState<{ id: string; token: number }>();
   const focusTask = (id: string) => setLocation(previous => ({ id, token: (previous?.token ?? 0) + 1 }));
-  const draftActions = useDraftActions(state, d, a), submit = useSubmission(d, a, focusTask);
-  const accessResume = useRef<string | undefined>(undefined);
+  const draftActions = useDraftActions(state, d, a), submit = useSubmission(d, a, focusTask, draftActions.resetComposer, state.saveDirectory);
+  const [accessResume, setAccessResume] = useState<{ url: string; requestId: string }>();
   const platform = platformFromInput(d.url);
-  const sessionReady = state.access?.find(value => value.platform === platform)?.ready;
+  const session = state.access?.find(value => value.platform === platform);
+  const authorization = session?.authorization;
   useEffect(() => {
-    if (sessionReady && accessResume.current === d.url && !a.pending && !state.inspecting) {
-      accessResume.current = undefined; draftActions.readWithSession();
+    if (!accessResume || a.pending || state.inspecting) return;
+    if (accessResume.url !== d.url || authorization?.requestId !== accessResume.requestId) {
+      setAccessResume(undefined);
+      return;
     }
-  }, [sessionReady, a.pending, state.inspecting]);
+    if (session?.ready && authorization.confirmed) {
+      setAccessResume(undefined);
+      draftActions.readWithSession();
+    }
+  }, [accessResume, authorization, d.url, session?.ready, a.pending, state.inspecting]);
   useEffect(() => {
     const off = window.desktop.onChange(setState);
     void window.desktop.snapshot().then(result => { if (result.ok) setState(result.value); });
@@ -36,7 +43,17 @@ export function useDownloader() {
     setPolicy: (value: QualityPolicy) => a.act(() => window.desktop.preferences({ quality: value }), () => {
       if (d.info) d.setQuality(preferredQuality(d.info, value)?.id ?? '');
     }),
-    openAccess: () => { accessResume.current = d.url; return a.act(() => window.desktop.openAccess({ url: d.url }), () => d.setAccessUrl(d.url), false); },
+    setDefaultSubtitles: (subtitles: 'none' | 'bilingual' | 'embed') => a.act(() => window.desktop.preferences({ subtitles })),
+    inspectPlaylist: async (url: string): Promise<PlaylistEntry[] | undefined> => {
+      let entries: PlaylistEntry[] | undefined;
+      await a.act(() => window.desktop.inspectPlaylist({ url, useBrowser: d.useBrowser }), result => { entries = result; });
+      return entries;
+    },
+    openAccess: () => a.act(() => window.desktop.openAccess({ url: d.url }), ({ requestId }) => {
+      d.setAccessUrl(d.url);
+      setAccessResume({ url: d.url, requestId });
+    }, false),
+    readWithSession: (id?: string) => { setAccessResume(undefined); draftActions.readWithSession(id); },
     clearAccess: () => {
       d.setSession(false); d.setCandidate(undefined); d.setInfo(undefined); const platform = platformFromInput(d.url);
       if (isAccessPlatform(platform)) void a.act(() => window.desktop.clearAccess({ platform }));
@@ -45,6 +62,7 @@ export function useDownloader() {
     cancelRead: async () => { const result = await window.desktop.cancelInspection(); if (!result.ok) a.setError(result.error); },
     choose: () => a.act(() => window.desktop.chooseDirectory()), check: () => a.act(() => window.desktop.checkTools()),
     start: () => submit(true), add: (duplicate = false) => submit(false, duplicate),
+    confirmDuplicate: () => submit(d.downloadNow.current, true),
     retry: () => a.act(() => window.desktop.retry({ useBrowser: false })),
     open: () => a.act(() => window.desktop.openFolder()), openVideo: () => a.act(() => window.desktop.openVideo({ url: d.url }), undefined, false),
   };

@@ -31,12 +31,13 @@ test('keychain/database failures and age restrictions have distinct recovery ins
   assert.equal(classifyFailure('ERROR: Sign in to confirm your age', true).code, 'LOGIN_REQUIRED_WITH_BROWSER');
 });
 test('browser file permission denial points to the scoped macOS permission without exposing paths', () => {
-  const result = classifyFailure('ERROR: Unable to read cookies: [Errno 1] Operation not permitted: /private/profile/Cookies', true);
+  const result = classifyFailure('ERROR: Unable to read cookies: [Errno 1] Operation not permitted: /private/profile/Cookies', true, 'youtube', 'darwin');
   assert.equal(result.code, 'BROWSER_PERMISSION');
   assert.match(result.message, /文件与文件夹/);
+  assert.match(classifyFailure('ERROR: failed to decrypt cookies', true, 'douyin', 'win32').message, /隔离网页会话/);
   assert.ok(!result.message.includes('/private'));
   assert.notEqual(classifyFailure('ERROR: Permission denied: output.mp4', false).code, 'BROWSER_PERMISSION');
-  assert.match(classifyFailure('ERROR: could not find chrome cookies database', true).message, /访问 Google Chrome 的权限/);
+  assert.match(classifyFailure('ERROR: could not find chrome cookies database', true, 'youtube', 'darwin').message, /访问 Google Chrome 的权限/);
 });
 test('failed anonymous read never falls back to browser credentials; explicit retry changes the argument', async () => {
   const calls: string[][] = [];

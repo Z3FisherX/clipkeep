@@ -32,3 +32,8 @@ node_modules/
 !/docs/releases/
 /scripts/package-friends.mjs
 /assets/Clipkeep.icns
+/vendor/ffmpeg
+/vendor/ffprobe
+/vendor/node
+/vendor/*.exe
+/vendor/*.download

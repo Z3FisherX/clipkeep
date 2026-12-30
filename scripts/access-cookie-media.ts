@@ -1,9 +1,10 @@
+import { testTools } from './test-tools';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../electron/process';
+import { createAppRunner } from '../electron/process';
 import { createSessionRunner } from '../electron/access/runner';
 import { createNetworkRunner } from '../electron/network/runner';
 import { startPublicProxy } from '../electron/network/public-proxy';
@@ -11,8 +12,11 @@ import { executeJob } from '../electron/pipeline';
 import { sanitizeMetadata } from '../electron/validation';
 import { parseSource } from '../electron/sources/urls';
 import type { Job } from '../shared/contracts';
+const report = resolve('evidence/access-recovery-20261023');
+await mkdir(report, { recursive: true });
 const root = await mkdtemp(resolve('evidence/runtime-access-media-'));
-const tools = { ytdlp: resolve('vendor/yt-dlp'), ffmpeg: '/opt/homebrew/bin/ffmpeg', ffprobe: '/opt/homebrew/bin/ffprobe', node: process.execPath };
+const run = await createAppRunner(root);
+const tools = testTools();
 await run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=2',
   '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'fixture.mp4')]);
 const media = await readFile(join(root, 'fixture.mp4'));
@@ -43,6 +47,6 @@ try {
   assert.ok(requests.filter(value=>value.host==='media.example.com').every(value=>value.scopedCookie));
   assert.ok(requests.filter(value=>value.host==='cdn.example.net').every(value=>!value.scopedCookie));
   assert.ok(requests.some(value=>value.host==='cdn.example.net'));
-  await writeFile('evidence/access-recovery-20261023/cookie-media-results.json',JSON.stringify({passed:true,root,outputs:job.outputs,requests,date:new Date().toISOString()},null,2));
+  await writeFile(join(report, 'cookie-media-results.json'),JSON.stringify({passed:true,root,outputs:job.outputs,requests,date:new Date().toISOString()},null,2));
   console.log(JSON.stringify({passed:true,outputs:job.outputs.length,requests}));
 } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); }

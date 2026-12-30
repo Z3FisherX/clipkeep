@@ -13,5 +13,6 @@ export async function collectLicenses() {
   }
   await writeFile(`${directory}/COMPONENTS.json`, `${JSON.stringify(components, null, 2)}\n`);
   await cp('vendor/licenses', `${directory}/vendor/licenses`, { recursive: true });
+  await copyFile('vendor/tools.json', `${directory}/vendor/tools.json`);
   await copyFile('vendor/yt-dlp.json', `${directory}/vendor/yt-dlp.json`);
 }

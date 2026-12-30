@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { AppError, friendlyError, safeStem, sanitizeMetadata, startSchema, youtubeUrl } from '../electron/validation';
 import { downloadArgs, parseProgress } from '../electron/commands';
 import { classifyFailure, run, type Runner } from '../electron/process';
@@ -33,11 +33,12 @@ test('IPC payload schema rejects extra arguments and invalid formats', () => {
   assert.equal(startSchema.safeParse({ mode: 'both', useBrowser: 'yes' }).success, false);
   assert.equal(startSchema.safeParse({ mode: 'video', useBrowser: false, qualityId: '137;rm -f x' }).success, false);
 });
-test('metadata keeps only compatible choices and never returns URLs/headers/cookies', () => {
+test('metadata includes convertible VP9 while filtering DRM and never returns URLs/headers/cookies', () => {
   const value = sanitizeMetadata({ ...mockMetadata, http_headers: { Authorization: 'secret' }, cookies: 'secret',
     formats: [...mockMetadata.formats, { format_id: 'webm', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 2160 },
       { format_id: 'drm', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 4320, has_drm: true }] }, url);
-  assert.deepEqual(value.qualities.map(q => q.height), [1080, 720]);
+  assert.deepEqual(value.qualities.map(q => q.height), [2160, 1080, 720]);
+  assert.equal(value.qualities[0].needsConversion, true);
   assert.equal(value.audioId, '140');
   assert.equal(JSON.stringify(value).includes('secret'), false);
   assert.throws(() => sanitizeMetadata({ ...mockMetadata, is_live: true }, url), /直播/);
@@ -50,6 +51,8 @@ test('shell-safe command: one MP4 download, exact IDs, no credential mode by def
   assert.ok(!args.includes('--cookies-from-browser'));
   const percentPath = downloadArgs(job, tools, false, '/tmp/100% %(title)s/source.mp4');
   assert.equal(percentPath[percentPath.indexOf('-o') + 1], '/tmp/100%% %%(title)s/source.mp4.%(ext)s');
+  const windowsPath = downloadArgs(job, tools, false, win32.join('C:\\', '保存目录', '100% %(title)s', 'source'));
+  assert.equal(windowsPath[windowsPath.indexOf('-o') + 1], 'C:\\保存目录\\100%% %%(title)s\\source.%(ext)s');
   const auth = downloadArgs(job, tools, true, '/tmp/source.mp4');
   assert.ok(auth.includes('--cookies-from-browser')); assert.ok(!auth.includes('--cookies'));
 });
